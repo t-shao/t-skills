@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import atexit
 import json
+import math
 import os
 import re
 import selectors
@@ -15,7 +16,7 @@ import time
 from collections import OrderedDict
 from pathlib import Path
 
-from config_loader import (FIXED_EFFORTS, get_role_config, resolve_agy_bin,
+from config_loader import (describe_effective_cli, get_role_config, resolve_agy_bin,
                            resolve_role_runtime, resolve_workspace_dir)
 from job_progress import JobProgressTracker
 
@@ -61,17 +62,16 @@ _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 _AUTH = re.compile(r"please\s+sign\s+in|not\s+(?:signed\s+in|authenticated)|\bunauthenticated\b|(?:authentication|login|sign.in)\s+required", re.I)
 
 
-def build_exec_command(agy_bin, model, reasoning_effort, timeout_seconds, session_id=None):
+def build_exec_command(agy_bin, effective_cli, session_id=None):
     cmd = [agy_bin, "--input-format", "stream-json", "--output-format", "stream-json",
            "--disable-slash-commands", "--settings",
            json.dumps({"permissions": {"deny": DENY_RULES}})]
-    if model and model != "default":
-        cmd.extend(["--model", model])
-    if reasoning_effort in FIXED_EFFORTS:
-        cmd.extend(["--effort", reasoning_effort])
+    for key in ("model", "effort"):
+        if effective_cli[key]["arg"]:
+            cmd.extend(effective_cli[key]["arg"].split(" ", 1))
     if session_id:
         cmd.extend(["--conversation", session_id])
-    cmd.extend(["--print-timeout", f"{timeout_seconds}s"])
+    cmd.extend(effective_cli["timeout"]["arg"].split(" ", 1))
     return cmd
 
 
@@ -374,7 +374,9 @@ def _run_process(cmd, cwd, timeout, input_data=None, capture=None):
             capture.lines.finish()
         if overflow:
             raise ValueError("agy discovery output exceeded the capture limit.")
-        if input_failed and (capture is None or (capture.result or {}).get("status") == "SUCCESS"):
+        final = (capture.result or {}) if capture is not None else {}
+        if input_failed and (capture is None or (
+                proc.returncode == 0 and final.get("status") == "SUCCESS" and not final.get("error"))):
             raise OSError("agy stdin closed before the prompt was delivered.")
         return proc.returncode, stdout.decode("utf-8", errors="replace"), stderr.decode("utf-8", errors="replace")
     finally:
@@ -391,10 +393,25 @@ def _denied_count(value):
     return value if type(value) is int and value >= 0 else 0
 
 
+def _positive_usage(value):
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if type(item) in (int, float) and item > 0:
+            return True
+        if isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+    return False
+
+
 class _Capture:
     def __init__(self, progress):
         self.progress = progress
         self.init_id = None
+        self.saw_init = False
+        self.saw_activity = False
         self.result = None
         self.oversized = False
         self.diagnostics = ""
@@ -404,6 +421,7 @@ class _Capture:
 
     def mark_oversized(self):
         self.oversized = True
+        self.saw_activity = True
         # Do not return a stale result if a later event could be the final result.
         self.result = None
 
@@ -416,9 +434,13 @@ class _Capture:
         if not isinstance(event, dict):
             return
         kind = event.get("event")
+        if _positive_usage(event.get("num_turns")) or _positive_usage(event.get("usage")):
+            self.saw_activity = True
         if kind == "init":
+            self.saw_init = True
             self.init_id = event.get("conversation_id")
         elif kind == "step_update":
+            self.saw_activity = True
             step = event.get("step_update")
             if isinstance(step, dict) and step.get("step_type") == "tool":
                 info = step.get("tool_info")
@@ -432,6 +454,8 @@ class _Capture:
                             self._last_denied_step = idx if type(idx) is int else None
         elif kind == "result" and isinstance(event.get("result"), dict):
             self.result = event["result"]
+            if _positive_usage(self.result.get("num_turns")) or _positive_usage(self.result.get("usage")):
+                self.saw_activity = True
             self.denied_count = max(self.denied_count, _denied_count(self.result.get("denied_actions")))
         self.progress.event(event, self.denied_count)
 
@@ -442,6 +466,17 @@ def _valid_session(value):
 
 def _auth_error(text):
     return bool(_AUTH.search(text))
+
+
+def _unstarted_effort_rejection(capture, diagnostics):
+    status = str((capture.result or {}).get("status", "")).upper()
+    text = _ANSI.sub("", diagnostics).lower()
+    return (not capture.saw_init and not capture.saw_activity
+            and not _auth_error(text + " " + status)
+            and not re.search(r"\btimed out\b|(?<![-\w])timeout\b|\bdeadline exceeded\b", text)
+            and status not in ("TIMEOUT", "TIMED_OUT")
+            and "invalid model selection" in text
+            and ("--effort is not supported" in text or "conflicts with --effort" in text))
 
 
 def run_role(*, role, prompt, workspace_dir=None, session_id=None, reasoning_effort=None,
@@ -455,7 +490,9 @@ def run_role(*, role, prompt, workspace_dir=None, session_id=None, reasoning_eff
         cwd = _neutral_workspace() if workspace_dir is None else resolve_workspace_dir(workspace_dir)
         cfg = get_role_config(role, str(cwd), config_path)
         runtime = resolve_role_runtime(role, cfg, reasoning_effort, timeout_seconds)
-        result.update(runtime, workspace_dir=str(cwd), model_config=cfg["model"], label=cfg["label"])
+        effective_cli = describe_effective_cli(cfg, runtime)
+        result.update(runtime, effective_cli=effective_cli, workspace_dir=str(cwd),
+                      model_config=cfg["model"], label=cfg["label"])
         _check_workspace_hooks(cwd, cfg["allow_workspace_hooks"])
         agy = resolve_agy_bin(cfg["agy_bin"])
         # Consume the verified session while in flight; never concurrently resume it.
@@ -477,23 +514,47 @@ def run_role(*, role, prompt, workspace_dir=None, session_id=None, reasoning_eff
             "or execute URLs. Codex owns all file edits. Follow the user's primary language."
             "\n\n" + prompt
         )
-        command = build_exec_command(agy, cfg["model"], runtime["reasoning_effort"],
-                                     runtime["timeout_seconds"], session_id)
         input_data = (json.dumps({"event": "user", "message": {"content": prompt_text}},
                                  ensure_ascii=False) + "\n").encode("utf-8")
         progress.running()
-        capture = _Capture(progress)
-        code, _, stderr = _run_process(command, cwd, runtime["timeout_seconds"], input_data, capture)
-        final = capture.result or {}
+        deadline = time.monotonic() + runtime["timeout_seconds"]
+        attempt_timeout = runtime["timeout_seconds"]
+        for attempt in range(2):
+            command = build_exec_command(agy, effective_cli, session_id)
+            capture = _Capture(progress)
+            code, _, stderr = _run_process(command, cwd, attempt_timeout, input_data, capture)
+            final = capture.result or {}
+            error = final.get("error")
+            diagnostics = "\n".join((stderr, capture.diagnostics, str(error or "")))
+            failed = code != 0 or final.get("status") != "SUCCESS" or bool(error)
+            incompatible = (failed and "--effort" in command
+                            and _unstarted_effort_rejection(capture, diagnostics))
+            if not incompatible or runtime["reasoning_effort_mode"] not in ("auto", "auto_fallback") or attempt:
+                break
+            _check_workspace_hooks(cwd, cfg["allow_workspace_hooks"])
+            attempt_timeout = deadline - time.monotonic()
+            if attempt_timeout <= 0:
+                raise subprocess.TimeoutExpired(command, runtime["timeout_seconds"])
+            effective_cli["effort"] = {"arg": None, "source": "omitted_incompatible",
+                                       "requested": runtime["reasoning_effort"]}
+            # agy accepts whole seconds; the pipe pump enforces the precise remaining budget.
+            effective_cli["timeout"]["arg"] = f"--print-timeout {math.ceil(attempt_timeout)}s"
+
         response = final.get("response")
         sid = final.get("conversation_id") or capture.init_id
         result.update(exit_code=code, denied_action_count=capture.denied_count,
                       agy_status=final.get("status"))
-        error = final.get("error")
-        diagnostics = "\n".join((stderr, capture.diagnostics, str(error or "")))
-        if code != 0 or final.get("status") != "SUCCESS" or error:
+        if failed:
             if _auth_error(diagnostics):
                 result["error"] = "agy is not authenticated. Launch agy interactively and sign in, then retry."
+            elif incompatible and runtime["reasoning_effort_mode"] == "fixed":
+                layer = cfg["sources"]["reasoning_effort"]
+                result["error"] = (
+                    f"Configured reasoning_effort '{runtime['reasoning_effort']}' from the {layer} config "
+                    f"is incompatible with model selector '{cfg['model']}'. Set "
+                    f'gemini_set_role_model(role="{role}", reasoning_effort="default") or "auto".'
+                    + (" Update the workspace override as well; it takes precedence." if layer == "workspace" else "")
+                )
             elif error:
                 result["error"] = str(error)[:4000]
             elif capture.oversized and not final:

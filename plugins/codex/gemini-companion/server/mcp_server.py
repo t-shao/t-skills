@@ -16,11 +16,12 @@ from typing import Optional
 
 from agy_runner import get_agy_info, run_role, shutdown_active_processes
 from config_loader import (FIXED_EFFORTS, TIMEOUT_VALUES, VALID_EFFORTS, VALID_ROLES,
-                           load_config, resolve_workspace_dir, update_role_config)
+                           describe_effective_cli, load_config, read_agy_cli_model, resolve_role_runtime,
+                           resolve_workspace_dir, role_config, update_role_config)
 from job_progress import JobProgressTracker
 
 SERVER_NAME = "gemini-companion"
-SERVER_VERSION = "0.1.0"
+SERVER_VERSION = "0.1.1"
 DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 SUPPORTED_PROTOCOLS = ("2024-11-05", "2025-06-18", "2025-11-25")
 DEFAULT_SYNC_WAIT_SECONDS = 35
@@ -35,8 +36,11 @@ _REQUEST_SLOTS = threading.BoundedSemaphore(24)
 
 ROLE_TOOLS = {
     "gemini_communicate": ("communicator", "message",
-        "Clarify technical discussions, trade-offs, or engineering reports in the user's language. "
-        "Supply the full natural handoff, including observed verification facts; no rigid template."),
+        "Use first when a reply needs to clearly explain complex engineering facts, system status/architecture, "
+        "or technical trade-offs in the user's language, passing the full natural context and verified evidence. "
+        "Invoke directly for requests to explain technical material more intuitively or in plain language, "
+        "even without an explicit plugin mention; reuse a verified session_id or start fresh with the prior answer "
+        "and context if Codex answered directly. Skip trivial status checks, one-line answers and acknowledgements."),
     "gemini_write_doc": ("writer", "prompt",
         "Draft or revise documentation with read-only repository inspection. Return Markdown or replacement text for Codex to apply."),
     "gemini_review": ("reviewer", "prompt",
@@ -212,10 +216,15 @@ def dispatch_tool(name, args):
                 payload = _job_response(job, _wait_seconds(args))
         elif name == "gemini_get_config":
             cfg = load_config(args.get("workspace_dir"))
+            effective_cli = {}
+            for role in VALID_ROLES:
+                role_cfg = role_config(role, cfg)
+                effective_cli[role] = describe_effective_cli(role_cfg, resolve_role_runtime(role, role_cfg))
             meta = cfg.pop("_meta")
             payload = {"ok": True, "active_config": cfg, "user_config_path": meta["user_config_path"],
                        "shipped_config_path": meta["shipped_config_path"], "config_sources": meta["loaded_sources"],
-                       **get_agy_info(cfg["agy_bin"], args.get("refresh_models", False))}
+                       **get_agy_info(cfg["agy_bin"], args.get("refresh_models", False)),
+                       "agy_cli_model": read_agy_cli_model(), "effective_cli": effective_cli}
         else:
             payload = {"ok": True, **update_role_config(**args)}
     except Exception as exc:

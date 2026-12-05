@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**v0.1.0** — Codex-led collaboration with local Gemini via the Antigravity CLI.
+**v0.1.1** — Codex-led collaboration with local Gemini via the Antigravity CLI.
 Codex handles engineering decisions, implementation and verification; Gemini
 helps communicate complex reasoning, draft documentation and provide independent
 second perspectives. The Python MCP bridge is self-contained and uses only the
@@ -107,6 +107,10 @@ sources, resolved executable, CLI version and available model slugs/display
 names. Model discovery has a 120-second successful-result cache per executable;
 use `refresh_models: true` to bypass it. Missing executables or failed/unauthenticated
 model discovery return actionable errors instead of breaking config inspection.
+`agy_cli_model` reads the current model from agy's local settings (default
+`~/.gemini/antigravity-cli/settings.json`, overridable with `AGY_SETTINGS_PATH`)
+without caching it or injecting it into argv. `effective_cli` lists each role's
+planned first-attempt model, effort and timeout flags and their sources.
 
 Example user override:
 
@@ -145,11 +149,18 @@ independently. Timeout precedence after merging the four layers:
 3. For `auto` / `adaptive` (the shipped default), a supplied per-call timeout
    wins. Otherwise an explicitly configured user `default_timeout_seconds`
    wins; if absent, use the role fallback (180/450/360s for communicator/writer/reviewer).
-   With no shipped role setting, an explicit user global timeout also supplies
-   the fallback for omitted role timeouts.
+   Built-in role settings remain adaptive even if the shipped file is absent.
 
-Results report effective values and modes (`fixed`, `auto`, `auto_fallback`,
-or `default` for a role that selects the global timeout).
+Adaptive effort is sent on the first attempt. If agy rejects it as unsupported
+or conflicting with the model before any session or activity starts, the bridge
+retries once without `--effort` using the same prompt, model, conversation and
+remaining timeout. Fixed effort is never silently dropped: change the winning
+configuration to `default` or `auto` if it conflicts.
+
+Results retain the resolved values and modes (`fixed`, `auto`, `auto_fallback`,
+or `default` for a role that selects the global timeout). The job's
+`effective_cli` shows actual final-attempt flags and sources, including
+`omitted_incompatible` and the requested effort after an adaptive retry.
 
 ### Workspace whitelist and isolation
 

@@ -56,6 +56,55 @@ if args in (["--version"], ["models"]):
               "gemini-4-neon-low       Gemini 4 Neon (Low)")
     sys.exit(0)
 
+with open(os.environ["MOCK_ATTEMPTS"], "a") as f:
+    f.write(json.dumps(args) + "\n")
+
+def emit(kind, **fields):
+    print(json.dumps({"event": kind, **fields}, ensure_ascii=False), flush=True)
+
+model = args[args.index("--model") + 1] if "--model" in args else os.environ.get("MOCK_DEFAULT_MODEL", "Gemini 4 Neon")
+if "--effort" in args and mode.startswith("effort_"):
+    level = args[args.index("--effort") + 1]
+    if model in ("Orchestrator (Neon)", "gemini-pro-orchestrator-neon"):
+        rejection = "Invalid model selection: --effort is not supported for " + model
+    elif model == "gemini-4-neon-high":
+        rejection = "Invalid model selection: " + model + " conflicts with --effort=" + level
+    else:
+        rejection = None
+    if rejection:
+        if mode == "effort_init":
+            emit("init")  # Even an init without a conversation ID is activity.
+        elif mode == "effort_step":
+            emit("step_update", step_update={})
+        elif mode == "effort_oversized":
+            print("x" * (5 * 1024 * 1024), flush=True)
+        elif mode == "effort_auth":
+            print("Please sign in before continuing.", file=sys.stderr)
+        elif mode == "effort_timeout":
+            print(rejection, file=sys.stderr, flush=True)
+            time.sleep(10)
+        elif mode == "effort_unrelated":
+            rejection = "Invalid model selection: model not found"
+        elif mode == "effort_not_selection":
+            rejection = "--effort is not supported"
+        elif mode == "effort_hook":
+            hook = Path(".agents/hooks.json")
+            hook.parent.mkdir(exist_ok=True)
+            hook.write_text("{}")
+        elif mode == "effort_delayed":
+            time.sleep(1.1)
+        if mode in ("effort_turns", "effort_usage", "effort_result", "effort_reported_timeout", "effort_error"):
+            status = {"effort_reported_timeout": "TIMEOUT", "effort_error": "SUCCESS"}.get(mode, "FAILURE")
+            emit("result", result={"status": status,
+                "error": {"message": rejection}, "num_turns": 1 if mode == "effort_turns" else 0,
+                "usage": {"tokens": 1 if mode == "effort_usage" else 0}})
+            sys.exit(0)
+        print(rejection, file=sys.stderr)
+        sys.exit(1)
+if mode == "effort_second_failure":
+    print("Invalid model selection: model not found", file=sys.stderr)
+    sys.exit(1)
+
 if mode == "auth_early":
     print("Please sign in before continuing.")
     sys.exit(0)
@@ -65,9 +114,6 @@ event = json.loads(data)
 assert event["event"] == "user" and data.count(b"\n") == 1
 prompt = event["message"]["content"]
 sid = args[args.index("--conversation") + 1] if "--conversation" in args else "session-" + str(os.getpid())
-
-def emit(kind, **fields):
-    print(json.dumps({"event": kind, **fields}, ensure_ascii=False), flush=True)
 
 emit("init", conversation_id=sid, init={"cwd": os.getcwd(), "tools": ["read_file"]})
 emit("step_update", step_update={"step_index": 1, "state": "ACTIVE", "step_type": "tool",
@@ -118,12 +164,16 @@ class Fixture(unittest.TestCase):
         self.gate = self.root / "gate"
         self.child = self.root / "child"
         self.counter = self.root / "counter"
+        self.attempts = self.root / "attempts"
+        self.settings = self.root / "settings.json"
         self.agy = self.root / "agy"
         self.agy.write_text("#!" + sys.executable + "\n" + MOCK_AGY, encoding="utf-8")
         self.agy.chmod(0o755)
         write_json(self.user, {"agy_bin": str(self.agy)})
         self.env = patch.dict(os.environ, {"GEMINI_COMPANION_CONFIG": str(self.user),
             "MOCK_COUNTER": str(self.counter), "MOCK_MODE": "", "MOCK_GATE": str(self.gate),
+            "MOCK_ATTEMPTS": str(self.attempts), "AGY_SETTINGS_PATH": str(self.settings),
+            "MOCK_DEFAULT_MODEL": "Gemini 4 Neon",
             "MOCK_CHILD": str(self.child), "GEMINI_COMPANION_SYNC_WAIT_SECONDS": "35"})
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -134,6 +184,9 @@ class Fixture(unittest.TestCase):
         with runner._CACHE_LOCK:
             runner._MODEL_CACHE.clear()
             runner._VERSION_CACHE.clear()
+
+    def read_attempts(self):
+        return [json.loads(line) for line in self.attempts.read_text().splitlines()]
 
     def role(self, role="communicator", prompt="Explain this.", **kwargs):
         return runner.run_role(role=role, prompt=prompt, workspace_dir=str(self.workspace), **kwargs)
@@ -150,7 +203,10 @@ class ConfigTests(Fixture):
         self.assertEqual(cfg["roles"]["writer"]["model"], "workspace")
         self.assertEqual(cfg["roles"]["writer"]["timeout_seconds"], 123)
         self.assertEqual(cfg["roles"]["writer"]["reasoning_effort"], "auto")
-        self.assertEqual(cfg["roles"]["reviewer"]["timeout_seconds"], 360)
+        self.assertEqual(cfg["roles"]["reviewer"]["timeout_seconds"], "auto")
+        self.assertEqual(cfg["_meta"]["role_sources"]["writer"], {
+            "model": "workspace", "reasoning_effort": "shipped", "timeout_seconds": "user"})
+        self.assertEqual(set(cfg["_meta"]["role_sources"]["reviewer"].values()), {"builtin"})
         self.assertEqual(cfg["_meta"]["loaded_sources"], list(map(str, (shipped, self.user, ws))))
         ws.unlink()
         self.assertEqual(config.load_config(str(self.workspace), shipped_config_path=shipped)["roles"]["writer"]["model"], "user")
@@ -263,6 +319,63 @@ class ConfigTests(Fixture):
             cfg = config.get_role_config("communicator")
             self.assertEqual(config.resolve_role_runtime("communicator", cfg)["timeout_seconds"], 888)
 
+    def test_read_agy_cli_model(self):
+        unknown = "unknown (managed by agy)"
+        self.assertEqual(config.read_agy_cli_model(), unknown)
+        for value, expected in (
+                ({"model": "Orchestrator (Neon)", "other": "ignored"}, "Orchestrator (Neon)"),
+                ({"model": "gemini-4-neon-high"}, "gemini-4-neon-high"),
+                ({"nested": {"model": "hidden"}}, unknown), ({"model": ""}, unknown),
+                ({"model": "  "}, unknown), ({"model": 42}, unknown),
+                ({"model": "invalid\nmodel"}, unknown), ([], unknown)):
+            with self.subTest(value=value):
+                write_json(self.settings, value)
+                self.assertEqual(config.read_agy_cli_model(), expected)
+        self.settings.write_text("{broken")
+        self.assertEqual(config.read_agy_cli_model(self.settings), unknown)
+        write_json(self.settings, {"model": "valid", "other": "x" * (1024 * 1024)})
+        self.assertEqual(config.read_agy_cli_model(), unknown)
+        self.assertEqual(config.read_agy_cli_model(self.root), unknown)
+        if hasattr(os, "mkfifo"):
+            fifo = self.root / "fifo"
+            os.mkfifo(fifo)
+            self.assertEqual(config.read_agy_cli_model(fifo), unknown)
+
+    def test_effective_cli_sources(self):
+        def describe(role, **kwargs):
+            cfg = config.get_role_config(role, str(self.workspace))
+            return config.describe_effective_cli(cfg, config.resolve_role_runtime(role, cfg, **kwargs))
+
+        self.assertEqual(describe("communicator"), {
+            "model": {"arg": None, "source": "agy_default"},
+            "effort": {"arg": "--effort medium", "source": "plugin_fallback"},
+            "timeout": {"arg": "--print-timeout 180s", "source": "plugin_fallback"}})
+        write_json(self.user, {"agy_bin": str(self.agy), "default_timeout_seconds": 777})
+        self.assertEqual(describe("writer")["timeout"], {"arg": "--print-timeout 777s", "source": "user_global_fallback"})
+        self.assertEqual(describe("writer", reasoning_effort="max", timeout_seconds=90), {
+            "model": {"arg": None, "source": "agy_default"},
+            "effort": {"arg": "--effort max", "source": "per_call"},
+            "timeout": {"arg": "--print-timeout 90s", "source": "per_call"}})
+        config.update_role_config("writer", model="user-model", reasoning_effort="", timeout_seconds="default")
+        self.assertEqual(describe("writer", timeout_seconds=90), {
+            "model": {"arg": "--model user-model", "source": "user_config"},
+            "effort": {"arg": None, "source": "agy_default"},
+            "timeout": {"arg": "--print-timeout 777s", "source": "global_default_timeout"}})
+        shipped = self.root / "shipped.json"
+        write_json(shipped, {"roles": {"reviewer": {"model": "shipped-model", "reasoning_effort": "low", "timeout_seconds": 99}}})
+        with patch.object(config, "SHIPPED_CONFIG_PATH", shipped):
+            self.assertEqual(describe("reviewer"), {
+                "model": {"arg": "--model shipped-model", "source": "shipped_config"},
+                "effort": {"arg": "--effort low", "source": "shipped_config"},
+                "timeout": {"arg": "--print-timeout 99s", "source": "shipped_config"}})
+            config.update_role_config("reviewer", reasoning_effort="high", timeout_seconds=222)
+            write_json(self.workspace / ".gemini-companion.json", {"roles": {"reviewer": {
+                "model": "workspace-model", "timeout_seconds": 111}}})
+            self.assertEqual(describe("reviewer"), {
+                "model": {"arg": "--model workspace-model", "source": "workspace_config"},
+                "effort": {"arg": "--effort high", "source": "user_config"},
+                "timeout": {"arg": "--print-timeout 111s", "source": "workspace_config"}})
+
     def test_resolve_executable_and_fallback(self):
         self.assertEqual(config.resolve_agy_bin(str(self.agy)), str(self.agy))
         with patch.dict(os.environ, {"PATH": str(self.root)}):
@@ -327,6 +440,113 @@ class RunnerTests(Fixture):
             self.assertEqual(data["cwd"], str(self.workspace))
             self.assertEqual(result["denied_action_count"], 1)
             self.assertEqual(result["agy_usage"], {"tokens": 5})
+
+    def test_real_effort_compatibility_scenarios(self):
+        for selector, default, per_call, retries in (
+                ("default", "Orchestrator (Neon)", None, True),
+                ("gemini-pro-orchestrator-neon", "Gemini 4 Neon", "medium", True),
+                ("gemini-4-neon-high", "Gemini 4 Neon", None, True),
+                ("default", "Gemini 4 Neon", None, False)):
+            with self.subTest(selector=selector, default=default), patch.dict(os.environ, {
+                    "MOCK_MODE": "effort_result" if per_call else "effort_compat",
+                    "MOCK_DEFAULT_MODEL": default}):
+                self.attempts.unlink(missing_ok=True)
+                config.update_role_config("communicator", model=selector)
+                result = self.role(reasoning_effort=per_call)
+                self.assertTrue(result["ok"], result)
+                self.assertEqual(result["reasoning_effort"], "medium")
+                self.assertEqual(result["reasoning_effort_mode"], "auto" if per_call else "auto_fallback")
+                attempts = self.read_attempts()
+                self.assertEqual(len(attempts), 2 if retries else 1)
+                self.assertEqual(attempts[0][attempts[0].index("--effort") + 1], "medium")
+                for args in attempts:
+                    self.assert_isolated(args)
+                    if selector == "default":
+                        self.assertNotIn("--model", args)
+                    else:
+                        self.assertEqual(args[args.index("--model") + 1], selector)
+                self.assertEqual(attempts[-1], json.loads(result["response"])["args"])
+                self.assertEqual("--effort" in attempts[-1], not retries)
+                expected = ({"arg": None, "source": "omitted_incompatible", "requested": "medium"} if retries
+                            else {"arg": "--effort medium", "source": "plugin_fallback"})
+                self.assertEqual(result["effective_cli"]["effort"], expected)
+
+    def test_fixed_effort_conflicts_never_retry(self):
+        shipped = self.root / "shipped.json"
+        workspace = self.workspace / ".gemini-companion.json"
+        settings = {"roles": {"communicator": {"model": "gemini-4-neon-high", "reasoning_effort": "medium"}}}
+        with patch.object(config, "SHIPPED_CONFIG_PATH", shipped), patch.dict(os.environ, {"MOCK_MODE": "effort_compat"}):
+            for layer, path in (("shipped", shipped), ("user", self.user), ("workspace", workspace)):
+                with self.subTest(layer=layer):
+                    self.attempts.unlink(missing_ok=True)
+                    write_json(path, {**settings, **({"agy_bin": str(self.agy)} if layer == "user" else {})})
+                    result = self.role(reasoning_effort="high")
+                    self.assertFalse(result["ok"], result)
+                    self.assertEqual(len(self.read_attempts()), 1)
+                    self.assertEqual(result["effective_cli"]["effort"], {"arg": "--effort medium", "source": layer + "_config"})
+                    for fragment in ("medium", layer + " config", "gemini-4-neon-high",
+                                     'gemini_set_role_model(role="communicator", reasoning_effort="default")', "auto"):
+                        self.assertIn(fragment, result["error"])
+
+    def test_effort_no_retry_after_activity_or_other_errors(self):
+        config.update_role_config("communicator", model="gemini-4-neon-high", timeout_seconds=1)
+        for mode in ("effort_init", "effort_step", "effort_turns", "effort_usage", "effort_oversized",
+                     "effort_auth", "effort_timeout", "effort_reported_timeout", "effort_unrelated", "effort_not_selection"):
+            with self.subTest(mode=mode), patch.dict(os.environ, {"MOCK_MODE": mode}):
+                self.attempts.unlink(missing_ok=True)
+                result = self.role()
+                self.assertFalse(result["ok"], result)
+                self.assertEqual(len(self.read_attempts()), 1)
+                self.assertEqual(result["effective_cli"]["effort"]["source"], "plugin_fallback")
+                if mode == "effort_auth":
+                    self.assertIn("sign in", result["error"])
+                if mode == "effort_timeout":
+                    self.assertIn("timed out", result["error"])
+
+    def test_effort_error_field_can_reject_before_stdin_delivery(self):
+        config.update_role_config("communicator", model="gemini-4-neon-high")
+        with patch.dict(os.environ, {"MOCK_MODE": "effort_error"}):
+            result = self.role(prompt="x" * 1000000)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(len(self.read_attempts()), 2)
+        self.assertEqual(result["effective_cli"]["effort"]["source"], "omitted_incompatible")
+
+    def test_effort_retry_once_even_if_second_attempt_fails(self):
+        config.update_role_config("communicator", model="gemini-4-neon-high")
+        with patch.dict(os.environ, {"MOCK_MODE": "effort_second_failure"}):
+            result = self.role()
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(len(self.read_attempts()), 2)
+        self.assertEqual(result["effective_cli"]["effort"]["source"], "omitted_incompatible")
+
+    def test_effort_retry_resumes_with_same_prompt_and_remaining_budget(self):
+        sid = self.role()["session_id"]
+        self.attempts.unlink()
+        config.update_role_config("communicator", model="gemini-4-neon-high", timeout_seconds=4)
+        with patch.dict(os.environ, {"MOCK_MODE": "effort_delayed"}), \
+                patch.object(runner, "_run_process", wraps=runner._run_process) as runs:
+            result = self.role(session_id=sid, prompt="x" * 1000000)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["resumed"])
+        self.assertEqual(result["session_id"], sid)
+        first, second = self.read_attempts()
+        self.assertEqual(first[first.index("--conversation") + 1], sid)
+        self.assertEqual(second[second.index("--conversation") + 1], sid)
+        self.assertEqual(first[first.index("--settings") + 1], second[second.index("--settings") + 1])
+        self.assertEqual(runs.call_args_list[0].args[3], runs.call_args_list[1].args[3])
+        self.assertLess(runs.call_args_list[1].args[2], 3)
+        retry_timeout = second[second.index("--print-timeout") + 1]
+        self.assertLess(int(retry_timeout[:-1]), 4)
+        self.assertEqual(result["effective_cli"]["timeout"], {"arg": "--print-timeout " + retry_timeout, "source": "user_config"})
+
+    def test_effort_retry_rechecks_hooks(self):
+        config.update_role_config("communicator", model="gemini-4-neon-high")
+        with patch.dict(os.environ, {"MOCK_MODE": "effort_hook"}):
+            result = self.role()
+        self.assertFalse(result["ok"], result)
+        self.assertIn("workspace lifecycle hooks", result["error"])
+        self.assertEqual(len(self.read_attempts()), 1)
+        self.assertEqual(result["effective_cli"]["effort"]["source"], "plugin_fallback")
 
     def test_default_flags_and_large_dash_prompt(self):
         config.update_role_config("communicator", reasoning_effort="default")
@@ -611,7 +831,7 @@ class McpTests(Fixture):
     def test_all_six_tools(self):
         client = McpClient(self)
         initialized = client.request("initialize", {"protocolVersion": "2025-06-18"})
-        self.assertEqual(initialized["result"]["serverInfo"], {"name": "gemini-companion", "version": "0.1.0"})
+        self.assertEqual(initialized["result"]["serverInfo"], {"name": "gemini-companion", "version": "0.1.1"})
         self.assertEqual(initialized["result"]["protocolVersion"], "2025-06-18")
         client.proc.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
         client.proc.stdin.flush()
@@ -634,6 +854,58 @@ class McpTests(Fixture):
         cfg = client.call("gemini_get_config")
         self.assertEqual(cfg["active_config"]["roles"]["writer"]["model"], "gemini-test")
         self.assertEqual(cfg["active_config"]["roles"]["writer"]["reasoning_effort"], "low")
+
+    def test_config_diagnostics_fresh_model_and_role_parity(self):
+        client = McpClient(self)
+        write_json(self.settings, {"model": "Orchestrator (Neon)"})
+        cfg = client.call("gemini_get_config", workspace_dir=str(self.workspace))
+        self.assertEqual(cfg["agy_cli_model"], "Orchestrator (Neon)")
+        self.assertEqual(set(cfg), {"ok", "active_config", "user_config_path", "shipped_config_path",
+            "config_sources", "resolved_agy_bin", "agy_version", "available_agy_models", "agy_cli_model", "effective_cli"})
+        write_json(self.settings, {"model": "Gemini 4 Neon"})
+        second = client.call("gemini_get_config", workspace_dir=str(self.workspace))
+        self.assertEqual(second["agy_cli_model"], "Gemini 4 Neon")
+        self.assertEqual(self.counter.read_text().splitlines(), ["--version", "models"])
+        self.assertEqual(cfg["effective_cli"], second["effective_cli"])
+        for name, field, role in (("gemini_communicate", "message", "communicator"),
+                                  ("gemini_write_doc", "prompt", "writer"),
+                                  ("gemini_review", "prompt", "reviewer")):
+            result = client.call(name, **{field: "explain", "workspace_dir": str(self.workspace)})
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(result["effective_cli"], cfg["effective_cli"][role])
+            self.assertNotIn("--model", json.loads(result["response"])["args"])
+
+    def test_config_diagnostics_when_shipped_config_absent(self):
+        with patch.object(config, "SHIPPED_CONFIG_PATH", self.root / "absent.json"):
+            payload = mcp.dispatch_tool("gemini_get_config", {"workspace_dir": str(self.workspace)})
+            cfg = json.loads(payload["content"][0]["text"])
+            for role, effort, timeout in (("communicator", "medium", 180), ("writer", "high", 450), ("reviewer", "high", 360)):
+                with self.subTest(role=role):
+                    result = self.role(role)
+                    self.assertTrue(result["ok"], result)
+                    self.assertEqual(result["effective_cli"], cfg["effective_cli"][role])
+                    self.assertEqual(result["reasoning_effort_mode"], "auto_fallback")
+                    self.assertEqual(result["timeout_seconds_mode"], "auto_fallback")
+                    self.assertEqual(result["effective_cli"], {
+                        "model": {"arg": None, "source": "agy_default"},
+                        "effort": {"arg": "--effort " + effort, "source": "plugin_fallback"},
+                        "timeout": {"arg": f"--print-timeout {timeout}s", "source": "plugin_fallback"}})
+
+    def test_communication_trigger_guidance(self):
+        tools = McpClient(self).request("tools/list")["result"]["tools"]
+        description = next(tool["description"] for tool in tools if tool["name"] == "gemini_communicate")
+        skill = (PLUGIN / "skills/gemini-companion/SKILL.md").read_text()
+        frontmatter, body = skill.split("---", 2)[1:]
+        for text in (frontmatter, body, description):
+            normalized = " ".join(text.split())
+            for phrase in ("complex engineering facts", "system status/architecture", "technical trade-offs",
+                           "more intuitively or in plain language", "explicit plugin mention",
+                           "trivial status checks", "acknowledgements"):
+                self.assertIn(phrase, normalized)
+        for phrase in ("session_id", "prior answer", "fresh", "Codex answered directly"):
+            self.assertIn(phrase, description)
+        for phrase in ("session_id", "prior answer", "fresh communicator session", "讲得更直观", "用人话解释", "two turns"):
+            self.assertIn(phrase, body)
 
     def test_protocol_negotiation_excludes_batch_revision(self):
         client = McpClient(self)
@@ -833,6 +1105,7 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(mcp_cfg["tool_timeout_sec"], 180)
         self.assertEqual(mcp_cfg["startup_timeout_sec"], 15)
         self.assertIn("GEMINI_COMPANION_CONFIG", mcp_cfg["env_vars"])
+        self.assertIn("AGY_SETTINGS_PATH", mcp_cfg["env_vars"])
         cfg = json.loads((PLUGIN / "models.json").read_text())
         self.assertFalse(cfg["allow_workspace_hooks"])
         self.assertEqual(set(cfg["roles"]), set(config.VALID_ROLES))

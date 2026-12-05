@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**v0.1.0** — 由 Codex 主导、通过本机 Antigravity CLI 调用 Gemini 的协作插件。
+**v0.1.1** — 由 Codex 主导、通过本机 Antigravity CLI 调用 Gemini 的协作插件。
 Codex 负责技术判断、代码实现及实际验证，Gemini 协助技术沟通、文档起草和独立审查。
 MCP 桥接服务仅使用 Python 标准库，完全独立，不安装 Hooks。
 
@@ -97,6 +97,10 @@ codex plugin add gemini-companion@t-skills
 可用模型 slug 及显示名称。成功的模型查询按可执行文件缓存 120 秒；
 传入 `refresh_models: true` 刷新。找不到 agy、未登录或查询失败时返回错误提示，
 不会导致配置查询整体失败。
+`agy_cli_model` 实时读取 agy 本地设置中的当前模型（默认
+`~/.gemini/antigravity-cli/settings.json`，可通过 `AGY_SETTINGS_PATH` 覆盖），
+不缓存，也不作为命令行参数传入。`effective_cli` 展示各角色首次调用计划使用的模型、
+强度及超时参数和来源。
 
 用户配置示例：
 
@@ -132,9 +136,15 @@ codex plugin add gemini-companion@t-skills
 3. 角色为 `auto` / `adaptive`（发布默认值）时，优先使用调用参数；未传入时，
    优先使用用户文件中显式配置的 `default_timeout_seconds`，否则使用角色兜底
    （Communicator / Writer / Reviewer 分别为 180 / 450 / 360 秒）。
-   缺少发布层角色超时时，显式的用户全局超时也作为未设置角色的自适应兜底。
+   即使缺少发布配置文件，内置角色配置仍为自适应。
 
-结果包含实际生效值及模式 `fixed`、`auto`、`auto_fallback`，以及选择全局超时时的 `default`。
+自适应强度会在首次调用时正常传入。如果 agy 在会话或活动开始前拒绝不支持或与模型冲突的
+`--effort`，插件会在剩余超时预算内保留原模型、会话及提示词，仅省略该参数重试一次。
+固定强度不自动降级，发生冲突时请将实际生效的配置改为 `default` 或 `auto`。
+
+结果保留解析后的配置值及模式 `fixed`、`auto`、`auto_fallback`，以及选择全局超时时的
+`default`。任务结果中的 `effective_cli` 展示最终尝试实际使用的参数和来源；
+自适应重试时强度来源标记为 `omitted_incompatible`，并保留原请求强度。
 
 ### 工作区安全白名单及隔离
 

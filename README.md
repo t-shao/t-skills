@@ -21,7 +21,7 @@ Reserved directories are created only when they have assets. Each standalone ski
 | Asset | Version | Target | Description |
 | --- | --- | --- | --- |
 | [codex-companion](plugins/agy/codex-companion/README.md) | 0.3.0 | Antigravity | Gemini-led collaboration with local Codex: dual-perspective design council, implementation, and independent review. |
-| [gemini-companion](plugins/codex/gemini-companion/README.md) | 0.1.0 | Codex | Codex-led collaboration with local read-only Gemini: technical communication, documentation drafting, and independent review. |
+| [gemini-companion](plugins/codex/gemini-companion/README.md) | 0.1.1 | Codex | Codex-led collaboration with local read-only Gemini: technical communication, documentation drafting, and independent review. |
 
 ## Installation
 

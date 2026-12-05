@@ -1,11 +1,14 @@
 ---
 name: gemini-companion
 description: >-
-  Collaborate with local Gemini through the gemini-bridge MCP tools for non-trivial
-  technical discussions, clear engineering progress and final reports, documentation
-  drafts, and independent read-only reviews. Use judgment to invoke Gemini when
-  these tasks benefit from another perspective, and whenever the user explicitly
-  requests Gemini collaboration or role configuration.
+  Use gemini_communicate first whenever a reply needs to clearly explain complex
+  engineering facts, system status/architecture, or technical trade-offs in the
+  user's language. Invoke directly for requests to explain technical material
+  more intuitively or in plain language, even without an explicit plugin mention;
+  reuse a verified session_id or start fresh with the prior answer and context.
+  Skip trivial status checks, one-line answers and acknowledgements. Also use the
+  gemini-bridge MCP tools for documentation drafts, independent read-only reviews,
+  and explicitly requested Gemini work or configuration.
 ---
 
 # Gemini Companion
@@ -16,17 +19,26 @@ preserve their intent, and use natural handoffs rather than rigid templates.
 
 ## Communicate technical reasoning and engineering results
 
-Automatically use `gemini_communicate` for substantive architecture/design
-discussions, technology comparisons, trade-off analyses, complex bug explanations,
-multi-step plans, and significant engineering progress or final reports. Skip
-trivial quick answers, routine acknowledgements, and simple status messages.
+Whenever a reply needs to clearly explain complex engineering facts, system
+status/architecture, or technical trade-offs, use `gemini_communicate` first.
+Skip trivial status checks, one-line answers, and routine acknowledgements.
 
 First establish the technical facts yourself. Pass the user's goal/question,
-your full relevant reasoning, alternatives, constraints, and observed evidence
-in the free-form `message`. Include the absolute `workspace_dir` when repository
-inspection will improve accuracy. Do not compress away important qualifications.
-Reuse the returned `session_id` for follow-up turns in the same discussion, role,
-and workspace. If resume falls back to a fresh session, provide missing context.
+your full natural context, reasoning, alternatives, constraints, and observed
+evidence in the free-form `message`. Include the absolute `workspace_dir` when
+repository inspection will improve accuracy. Do not compress away important qualifications.
+
+Whenever the user asks to explain technical material more intuitively or in
+plain language (e.g. "讲得更直观", "用人话解释"), invoke `gemini_communicate`
+directly without an explicit plugin mention. Reuse the verified `session_id`
+for the same discussion, role, and workspace if Gemini already participated;
+otherwise start a fresh communicator session with the prior answer and context.
+If resume falls back to a fresh session, provide missing context.
+
+Example (two turns): Codex answers a technical question directly; the user then
+asks "讲得更直观". Invoke `gemini_communicate` with the prior answer, verified
+facts and the new request, starting fresh (or reusing the verified session if
+Gemini participated in the first turn).
 
 Check Gemini's suggested explanation against the actual work and evidence before
 using it. Never turn “unit tests passed; integration tests not run” into “all

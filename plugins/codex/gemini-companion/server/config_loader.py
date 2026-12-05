@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import tempfile
 import threading
 from contextlib import contextmanager
@@ -23,17 +24,23 @@ FIXED_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 AUTO_VALUES = ("auto", "adaptive")
 TIMEOUT_VALUES = AUTO_VALUES + ("default",)
 VALID_EFFORTS = ("", "default") + AUTO_VALUES + FIXED_EFFORTS
+ROLE_FALLBACKS = {
+    "communicator": {"reasoning_effort": "medium", "timeout_seconds": 180},
+    "writer": {"reasoning_effort": "high", "timeout_seconds": 450},
+    "reviewer": {"reasoning_effort": "high", "timeout_seconds": 360},
+}
+_CLI_FIELDS = ("model", "reasoning_effort", "timeout_seconds")
 BUILTIN_DEFAULT_CONFIG = {
     "agy_bin": "agy",
     "default_timeout_seconds": 600,
     "allow_workspace_hooks": False,
     "roles": {
-        role: {"model": "default", "reasoning_effort": effort, "timeout_seconds": timeout,
+        role: {"model": "default", "reasoning_effort": "auto", "timeout_seconds": "auto",
                "label": label, "sandbox": "read-only"}
-        for role, effort, timeout, label in (
-            ("communicator", "medium", 180, "Communicator / Clear Explanation & Reporting"),
-            ("writer", "high", 450, "Writer / Docs & Proposals"),
-            ("reviewer", "high", 360, "Reviewer / Independent Second Perspective"),
+        for role, label in (
+            ("communicator", "Communicator / Clear Explanation & Reporting"),
+            ("writer", "Writer / Docs & Proposals"),
+            ("reviewer", "Reviewer / Independent Second Perspective"),
         )
     },
 }
@@ -137,51 +144,50 @@ def load_config(workspace_dir=None, config_path=None, shipped_config_path=None):
     cfg = copy.deepcopy(BUILTIN_DEFAULT_CONFIG)
     sources = []
     user_default_timeout_explicit = False
-    configured_role_timeouts = set()
-    layers = [(shipped, False)]
+    role_sources = {role: dict.fromkeys(_CLI_FIELDS, "builtin") for role in VALID_ROLES}
+    layers = [(shipped, "shipped")]
     if user != shipped:
-        layers.append((user, False))
+        layers.append((user, "user"))
     if workspace_dir is not None:
-        layers.append((resolve_workspace_dir(workspace_dir) / ".gemini-companion.json", True))
-    for path, workspace in layers:
+        layers.append((resolve_workspace_dir(workspace_dir) / ".gemini-companion.json", "workspace"))
+    for path, source in layers:
         if path.is_file():
             layer = _read(path)
             try:
-                _validate_layer(layer, workspace)
-                if path == shipped and layer.get("allow_workspace_hooks", False):
+                _validate_layer(layer, source == "workspace")
+                if source == "shipped" and layer.get("allow_workspace_hooks", False):
                     raise ValueError("allow_workspace_hooks may only be enabled in trusted user config.")
             except ValueError as exc:
                 raise ValueError(f"{path.name}: {exc}") from exc
-            if path == user and path != shipped and not workspace:
+            if source == "user":
                 user_default_timeout_explicit = "default_timeout_seconds" in layer
             for key, value in layer.items():
                 if key == "roles":
                     for role, settings in value.items():
                         cfg["roles"][role].update(settings)
-                        if "timeout_seconds" in settings:
-                            configured_role_timeouts.add(role)
+                        for field in settings.keys() & role_sources[role].keys():
+                            role_sources[role][field] = source
                 else:
                     cfg[key] = value
             sources.append(str(path))
-    if user_default_timeout_explicit:
-        # Without a configured role timeout, the explicit global setting is
-        # the adaptive fallback, even if the shipped configuration is absent.
-        for role in set(VALID_ROLES) - configured_role_timeouts:
-            cfg["roles"][role]["timeout_seconds"] = "auto"
     cfg["_meta"] = {"user_default_timeout_explicit": user_default_timeout_explicit,
                    "user_config_path": str(user), "shipped_config_path": str(shipped),
-                    "loaded_sources": sources}
+                    "loaded_sources": sources, "role_sources": role_sources}
     return cfg
 
 
 def get_role_config(role, workspace_dir=None, config_path=None):
     if role not in VALID_ROLES:
         raise ValueError(f"Unknown role: {role}")
-    cfg = load_config(workspace_dir, config_path)
+    return role_config(role, load_config(workspace_dir, config_path))
+
+
+def role_config(role, cfg):
     return {**cfg["roles"][role], "agy_bin": cfg["agy_bin"],
             "allow_workspace_hooks": cfg["allow_workspace_hooks"],
             "default_timeout_seconds": cfg["default_timeout_seconds"],
-            "user_default_timeout_explicit": cfg["_meta"]["user_default_timeout_explicit"]}
+            "user_default_timeout_explicit": cfg["_meta"]["user_default_timeout_explicit"],
+            "sources": cfg["_meta"]["role_sources"][role]}
 
 
 def resolve_role_runtime(role, role_cfg, reasoning_effort=None, timeout_seconds=None):
@@ -197,7 +203,7 @@ def resolve_role_runtime(role, role_cfg, reasoning_effort=None, timeout_seconds=
             value = role_cfg.get("default_timeout_seconds", BUILTIN_DEFAULT_CONFIG["default_timeout_seconds"])
             mode = "default"
         elif value in AUTO_VALUES:
-            fallback = BUILTIN_DEFAULT_CONFIG["roles"][role][key]
+            fallback = ROLE_FALLBACKS[role][key]
             if key == "timeout_seconds" and role_cfg.get("user_default_timeout_explicit"):
                 fallback = role_cfg["default_timeout_seconds"]
             value = requested if requested is not None else fallback
@@ -205,6 +211,58 @@ def resolve_role_runtime(role, role_cfg, reasoning_effort=None, timeout_seconds=
         result[key] = value if value != "" else "default"
         result[key + "_mode"] = mode
     return result
+
+
+def describe_effective_cli(role_cfg, runtime):
+    def configured_source(field):
+        layer = role_cfg["sources"][field]
+        return layer if layer == "builtin" else layer + "_config"
+
+    model = role_cfg["model"]
+    effort = runtime["reasoning_effort"]
+    effort_mode = runtime["reasoning_effort_mode"]
+    timeout_mode = runtime["timeout_seconds_mode"]
+    return {
+        "model": {"arg": None if model == "default" else f"--model {model}",
+                  "source": "agy_default" if model == "default" else configured_source("model")},
+        "effort": {"arg": None if effort == "default" else f"--effort {effort}",
+                   "source": "agy_default" if effort == "default" else {
+                       "auto": "per_call", "auto_fallback": "plugin_fallback",
+                       "fixed": configured_source("reasoning_effort"),
+                   }[effort_mode]},
+        "timeout": {"arg": f"--print-timeout {runtime['timeout_seconds']}s",
+                    "source": {
+                        "auto": "per_call",
+                        "auto_fallback": ("user_global_fallback" if role_cfg["user_default_timeout_explicit"]
+                                          else "plugin_fallback"),
+                        "default": "global_default_timeout",
+                        "fixed": configured_source("timeout_seconds"),
+                    }[timeout_mode]},
+    }
+
+
+def read_agy_cli_model(settings_path=None):
+    """Best-effort display only; never use this value as a CLI selector."""
+    limit = 1024 * 1024
+    try:
+        path = Path(settings_path or os.environ.get("AGY_SETTINGS_PATH")
+                    or Path.home() / ".gemini/antigravity-cli/settings.json").expanduser()
+        if not path.is_file():
+            return "unknown (managed by agy)"
+        # Nonblocking open avoids hanging on a FIFO in place of settings.json.
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        with os.fdopen(fd, "rb") as file:
+            info = os.fstat(file.fileno())
+            if stat.S_ISREG(info.st_mode) and info.st_size <= limit:
+                data = file.read(limit + 1)
+                if len(data) <= limit:
+                    settings = json.loads(data)
+                    model = settings.get("model") if isinstance(settings, dict) else None
+                    if isinstance(model, str) and model.strip() and model.isprintable():
+                        return model
+    except (OSError, ValueError, RuntimeError):
+        pass
+    return "unknown (managed by agy)"
 
 
 @contextmanager
