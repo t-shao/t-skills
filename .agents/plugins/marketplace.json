@@ -1,0 +1,12 @@
+{
+  "name": "t-skills",
+  "interface": {"displayName": "t-skills"},
+  "plugins": [
+    {
+      "name": "gemini-companion",
+      "source": {"source": "local", "path": "./plugins/codex/gemini-companion"},
+      "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+      "category": "Developer Tools"
+    }
+  ]
+}

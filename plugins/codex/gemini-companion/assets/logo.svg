@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <defs>
+    <linearGradient id="codexArc" x1="48" y1="160" x2="196" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="55%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+    <linearGradient id="geminiArc" x1="208" y1="96" x2="64" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="50%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="80" y1="80" x2="176" y2="176" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0D9488"/>
+      <stop offset="50%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+  </defs>
+  <path d="M52 144 V92 Q52 84 59 80 L121 44 Q128 40 135 44 L180 70"
+        stroke="url(#codexArc)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M204 112 V164 Q204 172 197 176 L135 212 Q128 216 121 212 L76 186"
+        stroke="url(#geminiArc)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="204" cy="84" r="9.5" fill="#06B6D4"/>
+  <circle cx="52" cy="172" r="9.5" fill="#10B981"/>
+  <path d="M128 74 C128 109 147 128 182 128 C147 128 128 147 128 182 C128 147 109 128 74 128 C109 128 128 109 128 74Z" fill="url(#spark)"/>
+  <path d="M128 117 L139 128 L128 139 L117 128Z" fill="#E0F2FE" fill-opacity=".92"/>
+</svg>

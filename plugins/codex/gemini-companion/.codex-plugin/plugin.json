@@ -1,0 +1,27 @@
+{
+  "name": "gemini-companion",
+  "version": "0.1.0",
+  "description": "Collaborate with local Gemini for clear technical communication, documentation drafts, and independent read-only review.",
+  "author": {"name": "Tong Shao"},
+  "homepage": "https://github.com/t-shao/t-skills/tree/main/plugins/codex/gemini-companion",
+  "repository": "https://github.com/t-shao/t-skills",
+  "license": "MIT",
+  "keywords": ["gemini", "antigravity", "collaboration", "documentation", "review"],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Gemini Companion",
+    "shortDescription": "Read-only Gemini collaboration for Codex.",
+    "longDescription": "Pair Codex's engineering work with local Gemini for natural technical explanations, documentation drafting, and independent second perspectives. Codex retains file write ownership.",
+    "developerName": "Tong Shao",
+    "category": "Developer Tools",
+    "capabilities": ["Interactive", "Read"],
+    "logo": "./assets/logo.svg",
+    "defaultPrompt": [
+      "Help me compare these architectural options and explain the trade-offs clearly with Gemini.",
+      "Ask Gemini to inspect the repository and draft a README for my review.",
+      "Get an independent Gemini review of this change before we finalize it."
+    ],
+    "brandColor": "#2563EB"
+  }
+}

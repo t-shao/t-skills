@@ -9,7 +9,7 @@
 | 路径 | 用途 |
 | --- | --- |
 | `plugins/agy/<plugin-name>/` | Antigravity 插件 |
-| `plugins/codex/<plugin-name>/` | 预留 Codex 插件，按需创建，配合 `.agents/plugins/marketplace.json` 发现 |
+| `plugins/codex/<plugin-name>/` | Codex 插件，配合 `.agents/plugins/marketplace.json` 发现 |
 | `skills/shared/<skill-name>/` | 预留 Antigravity 与 Codex 双端通用独立技能 |
 | `skills/codex/<skill-name>/` | 预留 Codex 专用独立技能 |
 | `skills/agy/<skill-name>/` | 预留 Antigravity 专用独立技能 |
@@ -21,6 +21,7 @@
 | 资产 | 版本 | 平台 | 简介 |
 | --- | --- | --- | --- |
 | [gemini-codex-collab](plugins/agy/gemini-codex-collab/README.zh-CN.md) | 0.3.0 | Antigravity | Gemini 主导、本机 Codex 协作，涵盖双视角方案研讨、实现及独立审查。 |
+| [gemini-companion](plugins/codex/gemini-companion/README.zh-CN.md) | 0.1.0 | Codex | Codex 主导、本机 Gemini 只读协作，涵盖技术沟通、文档起草及独立审查。 |
 
 ## 安装
 
@@ -66,12 +67,36 @@ cp -R plugins/agy/gemini-codex-collab ~/.gemini/config/plugins/
 
 ### Codex
 
-未来 `skills/shared/` 和 `skills/codex/` 下的独立技能，可以请 Codex 的 `skill-installer` 从 `t-shao/t-skills` 安装指定路径（例如 `skills/shared/<skill-name>`），或将完整技能目录复制到 `~/.codex/skills/<skill-name>/`。必要时重启 Codex 以发现新技能。目前本仓库尚未发布独立 Codex 技能或 Codex 插件；当前 Antigravity 插件并非 Codex 插件。
+**CLI（推荐 — 直接从 GitHub 安装，无需手动 clone）：**
+
+```sh
+codex plugin marketplace add t-shao/t-skills
+codex plugin add gemini-companion@t-skills
+```
+
+如需从本地克隆仓库安装（在仓库根目录执行）：
+
+```sh
+codex plugin marketplace add "$PWD"
+codex plugin add gemini-companion@t-skills
+```
+
+后续通过远程市场升级：
+
+```sh
+codex plugin marketplace upgrade t-skills
+codex plugin add gemini-companion@t-skills
+```
+
+**Codex App：** 在插件界面从 `t-skills` 市场安装或启用 **Gemini Companion**，或先使用上述 CLI 命令注册并安装。开启新会话生效，详见[插件说明](plugins/codex/gemini-companion/README.zh-CN.md)。
+
+未来 `skills/shared/` 和 `skills/codex/` 下的独立技能，可以请 Codex 的 `skill-installer` 从 `t-shao/t-skills` 安装指定路径（例如 `skills/shared/<skill-name>`），或将完整技能目录复制到 `~/.codex/skills/<skill-name>/`。必要时重启 Codex 以发现新技能。目前本仓库尚未发布独立 Codex 技能；Antigravity 插件不能作为 Codex 插件安装。
 
 ## 开发自检
 
 ```sh
 python3 -B -m unittest discover -s plugins/agy/gemini-codex-collab/server/tests -v
+python3 -B -m unittest discover -s plugins/codex/gemini-companion/server/tests -v
 ```
 
 CI 还会扫描仓库文件是否包含本机硬编码路径。许可证见 [LICENSE](LICENSE)。

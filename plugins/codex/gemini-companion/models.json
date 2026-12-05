@@ -1,0 +1,11 @@
+{
+  "_readme": "Read-only shipped defaults. Use gemini_set_role_model or edit the persistent user config; settings reload on each call.",
+  "agy_bin": "agy",
+  "default_timeout_seconds": 600,
+  "allow_workspace_hooks": false,
+  "roles": {
+    "communicator": {"model": "default", "reasoning_effort": "auto", "timeout_seconds": "auto"},
+    "writer": {"model": "default", "reasoning_effort": "auto", "timeout_seconds": "auto"},
+    "reviewer": {"model": "default", "reasoning_effort": "auto", "timeout_seconds": "auto"}
+  }
+}

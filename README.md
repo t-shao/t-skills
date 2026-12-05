@@ -9,7 +9,7 @@ A collection of plugins and skills for Google Antigravity and OpenAI Codex, with
 | Path | Purpose |
 | --- | --- |
 | `plugins/agy/<plugin-name>/` | Antigravity plugins |
-| `plugins/codex/<plugin-name>/` | Reserved for Codex plugins; create when needed, with discovery via `.agents/plugins/marketplace.json` |
+| `plugins/codex/<plugin-name>/` | Codex plugins, discovered via `.agents/plugins/marketplace.json` |
 | `skills/shared/<skill-name>/` | Reserved for standalone skills shared by Antigravity and Codex |
 | `skills/codex/<skill-name>/` | Reserved for Codex-only standalone skills |
 | `skills/agy/<skill-name>/` | Reserved for Antigravity-only standalone skills |
@@ -21,6 +21,7 @@ Reserved directories are created only when they have assets. Each standalone ski
 | Asset | Version | Target | Description |
 | --- | --- | --- | --- |
 | [gemini-codex-collab](plugins/agy/gemini-codex-collab/README.md) | 0.3.0 | Antigravity | Gemini-led collaboration with local Codex: dual-perspective design council, implementation, and independent review. |
+| [gemini-companion](plugins/codex/gemini-companion/README.md) | 0.1.0 | Codex | Codex-led collaboration with local read-only Gemini: technical communication, documentation drafting, and independent review. |
 
 ## Installation
 
@@ -66,12 +67,36 @@ Future standalone Antigravity skills can be installed into `~/.gemini/config/ski
 
 ### Codex
 
-Future standalone skills in `skills/shared/` and `skills/codex/` can be installed by asking Codex's `skill-installer` to install the desired path from `t-shao/t-skills` (for example, `skills/shared/<skill-name>`), or by copying the complete skill directory into `~/.codex/skills/<skill-name>/`. Restart Codex if needed to discover the skill. No standalone Codex skills or Codex plugins are published here yet; the current Antigravity plugin is not a Codex plugin.
+**CLI (recommended — direct from GitHub, no clone required):**
+
+```sh
+codex plugin marketplace add t-shao/t-skills
+codex plugin add gemini-companion@t-skills
+```
+
+To install from a local checkout instead (run from the repository root):
+
+```sh
+codex plugin marketplace add "$PWD"
+codex plugin add gemini-companion@t-skills
+```
+
+To upgrade a remote marketplace installation later:
+
+```sh
+codex plugin marketplace upgrade t-skills
+codex plugin add gemini-companion@t-skills
+```
+
+**Codex App:** install or enable **Gemini Companion** from the `t-skills` marketplace in the Plugins interface, or use the CLI commands above first. Start a fresh session; see the [plugin instructions](plugins/codex/gemini-companion/README.md).
+
+Future standalone skills in `skills/shared/` and `skills/codex/` can be installed by asking Codex's `skill-installer` to install the desired path from `t-shao/t-skills` (for example, `skills/shared/<skill-name>`), or by copying the complete skill directory into `~/.codex/skills/<skill-name>/`. Restart Codex if needed to discover the skill. No standalone Codex skills are published here yet; the Antigravity plugin is not a Codex plugin.
 
 ## Development checks
 
 ```sh
 python3 -B -m unittest discover -s plugins/agy/gemini-codex-collab/server/tests -v
+python3 -B -m unittest discover -s plugins/codex/gemini-companion/server/tests -v
 ```
 
 CI also checks repository files for machine-specific paths. See the [LICENSE](LICENSE).
