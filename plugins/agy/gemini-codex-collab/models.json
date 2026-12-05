@@ -1,0 +1,41 @@
+{
+  "_readme": "Read-only shipped defaults. User changes are stored separately in the persistent user data directory. Use codex_get_config to locate the user configuration; changes take effect without a restart.",
+  "codex_bin": "codex",
+  "default_timeout_seconds": 600,
+  "discussion_max_rounds": 2,
+  "roles": {
+    "critic": {
+      "label": "Critic / Architecture Challenger",
+      "model": "default",
+      "reasoning_effort": "auto",
+      "sandbox": "read-only",
+      "timeout_seconds": "auto",
+      "extra_config": []
+    },
+    "pragmatist": {
+      "label": "Pragmatist / Scope and Direction",
+      "model": "default",
+      "reasoning_effort": "auto",
+      "sandbox": "read-only",
+      "timeout_seconds": "auto",
+      "extra_config": []
+    },
+    "executor": {
+      "label": "Executor / Implementation",
+      "model": "default",
+      "reasoning_effort": "auto",
+      "sandbox": "workspace-write",
+      "timeout_seconds": "auto",
+      "extra_config": []
+    },
+    "verifier": {
+      "label": "Verifier / Independent Review",
+      "model": "default",
+      "reasoning_effort": "auto",
+      "sandbox": "read-only",
+      "test_sandbox": "workspace-write",
+      "timeout_seconds": "auto",
+      "extra_config": []
+    }
+  }
+}

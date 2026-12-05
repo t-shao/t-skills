@@ -1,0 +1,46 @@
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Unit and MCP integration tests
+        run: python3 -B -m unittest discover -s plugins/agy/gemini-codex-collab/server/tests -v
+      - name: Scan repository for machine-specific paths
+        run: |
+          python3 -B - <<'PY'
+          from pathlib import Path
+          import os
+          import re
+
+          forbidden = re.compile(
+              rb"/[U]sers/[^\s/'\"`]+"
+              rb"|file:///[U]sers/"
+              rb"|/[h]ome/[^\s/'\"`]+"
+              rb"|[A-Za-z]:[/\\][U]sers[/\\][^\s/\\'\"" + b"`]+"
+              rb"|/[o]pt/homebrew/bin/python3"
+          )
+          matches = []
+          count = 0
+          for root, dirs, files in os.walk(".", followlinks=False):
+              dirs[:] = [d for d in dirs if d != ".git"]
+              symlink_dirs = [d for d in dirs if (Path(root) / d).is_symlink()]
+              dirs[:] = [d for d in dirs if d not in symlink_dirs]
+              for name in files + symlink_dirs:
+                  path = Path(root) / name
+                  if name == ".git":
+                      continue
+                  data = os.fsencode(os.readlink(path)) if path.is_symlink() else path.read_bytes()
+                  count += 1
+                  if forbidden.search(data):
+                      matches.append(str(path))
+          if matches:
+              raise SystemExit("Machine-specific paths found in:\n" + "\n".join(matches))
+          print(f"Scanned {count} files: no machine-specific paths found.")
+          PY

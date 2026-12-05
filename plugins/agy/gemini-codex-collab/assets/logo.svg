@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <defs>
+    <!-- Gemini Indigo-Cobalt-Cyan gradient (high contrast on both light and dark themes) -->
+    <linearGradient id="geminiArc" x1="48" y1="160" x2="196" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6366F1"/>
+      <stop offset="55%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+
+    <!-- Codex Emerald-Teal gradient -->
+    <linearGradient id="codexArc" x1="208" y1="96" x2="64" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="50%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+
+    <!-- Central unified dual-model spark gradient -->
+    <linearGradient id="coreSpark" x1="80" y1="80" x2="176" y2="176" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5"/>
+      <stop offset="50%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Gemini half of the interlocking hexagonal collaboration frame (top-left) -->
+  <path
+    d="M 52 144 L 52 92 Q 52 84 59 80 L 121 44 Q 128 40 135 44 L 180 70"
+    stroke="url(#geminiArc)"
+    stroke-width="16"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Codex half of the interlocking hexagonal collaboration frame (bottom-right) -->
+  <path
+    d="M 204 112 L 204 164 Q 204 172 197 176 L 135 212 Q 128 216 121 212 L 76 186"
+    stroke="url(#codexArc)"
+    stroke-width="16"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Two handoff junction nodes (Critic / Pragmatist / Sync points) -->
+  <circle cx="204" cy="84" r="9.5" fill="#06B6D4"/>
+  <circle cx="52" cy="172" r="9.5" fill="#6366F1"/>
+
+  <!-- Central 4-pointed Gemini Spark fused with an engineering core diamond -->
+  <path
+    d="M 128 74 C 128 109 147 128 182 128 C 147 128 128 147 128 182 C 128 147 109 128 74 128 C 109 128 128 109 128 74 Z"
+    fill="url(#coreSpark)"
+  />
+  <path
+    d="M 128 117 L 139 128 L 128 139 L 117 128 Z"
+    fill="#E0F2FE"
+    fill-opacity="0.92"
+  />
+</svg>

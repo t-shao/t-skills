@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "codex-bridge": {
+      "command": "python3",
+      "args": [
+        "-B",
+        "${PLUGIN_ROOT}/server/mcp_server.py"
+      ]
+    }
+  }
+}
