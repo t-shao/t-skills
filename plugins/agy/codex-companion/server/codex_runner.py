@@ -1,4 +1,4 @@
-"""Subprocess wrapper around local Codex CLI for role-based dual-model collaboration."""
+"""Subprocess wrapper around local Codex CLI for Codex Companion's role-based collaboration."""
 
 from __future__ import annotations
 

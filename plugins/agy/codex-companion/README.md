@@ -1,8 +1,8 @@
-# Gemini × Codex Collab
+# Codex Companion
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**v0.3.0** — An Antigravity plugin combining Gemini's communication, synthesis, and documentation with local Codex's dual-perspective design discussions, focused implementation, and independent verification. The MCP server uses only the Python standard library.
+**v0.3.0** — Gemini-led collaboration with local Codex in Antigravity, combining Gemini's communication, synthesis, and documentation with Codex's dual-perspective design discussions, focused implementation, and independent verification. The MCP server uses only the Python standard library.
 
 ## Responsibilities
 
@@ -25,7 +25,7 @@
 From the cloned [t-skills](https://github.com/t-shao/t-skills) repository root:
 
 ```sh
-agy plugin install "$PWD/plugins/agy/gemini-codex-collab"
+agy plugin install "$PWD/plugins/agy/codex-companion"
 agy plugin list
 ```
 
@@ -33,7 +33,7 @@ Alternatively, copy this entire folder into `~/.gemini/config/plugins/` or regis
 
 To upgrade, obtain the new version and reinstall the plugin folder (or replace the manually copied folder). Start a fresh session to load updated code. For development registration, update the checkout instead. Before upgrading from v0.2.x, save any customized settings from the old bundled `models.json` and transfer only the desired overrides into the persistent user file described below; never overwrite the new shipped defaults.
 
-To uninstall an installed copy, use `agy plugin uninstall gemini-codex-collab` or the plugin manager. For manual copies, remove the installed plugin folder; for development registration, remove its registry entry. Back up the user file before uninstalling if you want to retain settings.
+To uninstall an installed copy, use `agy plugin uninstall codex-companion` or the plugin manager. For manual copies, remove the installed plugin folder; for development registration, remove its registry entry. Back up the user file before uninstalling if you want to retain settings.
 
 ## Quick start
 
@@ -50,9 +50,9 @@ Each call merges four layers from lowest to highest priority:
 1. Built-in fallback defaults.
 2. Read-only shipped `models.json` in the plugin directory.
 3. Persistent user overrides in a separate `models.json`.
-4. Optional workspace-root `.codex-collab.json` (limited whitelist).
+4. Optional workspace-root `.codex-companion.json` (limited whitelist).
 
-The user file is selected in order: explicit Python API config path, `CODEX_COLLAB_CONFIG` environment variable, `$PLUGIN_DATA/models.json` when Antigravity provides a data directory, otherwise `~/.config/gemini-codex-collab/models.json`. The shipped file is not rewritten. Call `codex_get_config` to view `active_config`, `user_config_path`, `shipped_config_path`, `codex_cli_defaults` and `available_codex_models` (local cache). The metadata lists loaded sources in merge order.
+The user file is selected in order: explicit Python API config path, `CODEX_COMPANION_CONFIG` environment variable, `$PLUGIN_DATA/models.json` when Antigravity provides a data directory, otherwise `~/.config/codex-companion/models.json`. The shipped file is not rewritten. Call `codex_get_config` to view `active_config`, `user_config_path`, `shipped_config_path`, `codex_cli_defaults` and `available_codex_models` (local cache). The metadata lists loaded sources in merge order.
 
 Edit the user file manually or ask Gemini to call `codex_set_role_model`. The tool atomically persists only the specified fields and serializes concurrent tool updates using a file lock on POSIX (an in-process lock elsewhere); settings take effect without a restart. For example, a user override could be:
 
@@ -77,7 +77,7 @@ Edit the user file manually or ask Gemini to call `codex_set_role_model`. The to
 
 ### Safe workspace overrides
 
-A workspace-root `.codex-collab.json` may contain **only** the top-level `roles` key, with the four known role names and these fields: `model` (nonempty slug or `default`), `reasoning_effort` (valid string above), and `timeout_seconds` (positive integer or adaptive alias).
+A workspace-root `.codex-companion.json` may contain **only** the top-level `roles` key, with the four known role names and these fields: `model` (nonempty slug or `default`), `reasoning_effort` (valid string above), and `timeout_seconds` (positive integer or adaptive alias).
 
 ```json
 {
@@ -105,7 +105,7 @@ All four shipped roles default to `"auto"` for both settings. Gemini may indepen
 
 Council, ask, execute, and verify wait synchronously for 45 seconds by default; set `wait_seconds` to 0–150 seconds per call. Fast jobs return the completed result directly. If work continues past the wait limit, the tool returns `status: "running"` and a `job_id` with a live `progress` snapshot without stopping Codex. The snapshot contains a monotonic sequence number and per-role state, phase, safe activity summaries, activity/output ages, command/reconnect counts and up to eight recent milestones. Council roles update independently; snapshots include a sanitized latest agent stage note (`latest_agent_note`), up to 15 recent changed paths (`files_changed`) and the cumulative unique file count, plus redacted command summaries with useful subcommands and relative targets. Matched command start/completion events share one milestone. Raw output, heredoc bodies, and patches are not included. Built-in Git review exposes output freshness without JSONL event details. Reconnect warnings and turn completion events are not final process results.
 
-Before each subsequent poll, Gemini should give the user a 1–2 sentence update in their primary language based on the latest snapshot. Call `codex_job_status` with that ID (prefer omitting `wait_seconds`; defaults to 45 seconds; `CODEX_COLLAB_SYNC_WAIT_SECONDS` overrides the default) until `status: "completed"`, then inspect `ok` and the result. A wait of zero polls immediately. Jobs live in the current MCP server process; restarting it loses the job registry. Closing MCP stdin or shutting down normally terminates active Codex subprocesses (entire process groups on POSIX). If an oversized JSONL line makes the fallback reply uncertain and the final message file is empty, the job reports failure rather than returning an old reply. A Council role failure does not discard a successful reply from the other role.
+Before each subsequent poll, Gemini should give the user a 1–2 sentence update in their primary language based on the latest snapshot. Call `codex_job_status` with that ID (prefer omitting `wait_seconds`; defaults to 45 seconds; `CODEX_COMPANION_SYNC_WAIT_SECONDS` overrides the default) until `status: "completed"`, then inspect `ok` and the result. A wait of zero polls immediately. Jobs live in the current MCP server process; restarting it loses the job registry. Closing MCP stdin or shutting down normally terminates active Codex subprocesses (entire process groups on POSIX). If an oversized JSONL line makes the fallback reply uncertain and the final message file is empty, the job reports failure rather than returning an old reply. A Council role failure does not discard a successful reply from the other role.
 
 ## Troubleshooting
 
@@ -121,7 +121,7 @@ If Codex is unavailable, Gemini should explain the cause and ask whether to wait
 From the repository root:
 
 ```sh
-python3 -B -m unittest discover -s plugins/agy/gemini-codex-collab/server/tests -v
+python3 -B -m unittest discover -s plugins/agy/codex-companion/server/tests -v
 ```
 
 The tests use a mock Codex executable and real MCP stdio exchanges; no live model calls are required.

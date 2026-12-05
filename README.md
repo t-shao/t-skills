@@ -20,7 +20,7 @@ Reserved directories are created only when they have assets. Each standalone ski
 
 | Asset | Version | Target | Description |
 | --- | --- | --- | --- |
-| [gemini-codex-collab](plugins/agy/gemini-codex-collab/README.md) | 0.3.0 | Antigravity | Gemini-led collaboration with local Codex: dual-perspective design council, implementation, and independent review. |
+| [codex-companion](plugins/agy/codex-companion/README.md) | 0.3.0 | Antigravity | Gemini-led collaboration with local Codex: dual-perspective design council, implementation, and independent review. |
 | [gemini-companion](plugins/codex/gemini-companion/README.md) | 0.1.0 | Codex | Codex-led collaboration with local read-only Gemini: technical communication, documentation drafting, and independent review. |
 
 ## Installation
@@ -37,15 +37,15 @@ cd t-skills
 **CLI (recommended):** install the specific plugin folder, not the repository root.
 
 ```sh
-agy plugin install "$PWD/plugins/agy/gemini-codex-collab"
+agy plugin install "$PWD/plugins/agy/codex-companion"
 agy plugin list
 ```
 
-**Manual copy:** for a fresh install, copy the entire plugin directory into the personal plugin folder, then enable it in the plugin manager. For upgrades, follow the [plugin instructions](plugins/agy/gemini-codex-collab/README.md).
+**Manual copy:** for a fresh install, copy the entire plugin directory into the personal plugin folder, then enable it in the plugin manager. For upgrades, follow the [plugin instructions](plugins/agy/codex-companion/README.md).
 
 ```sh
 mkdir -p ~/.gemini/config/plugins
-cp -R plugins/agy/gemini-codex-collab ~/.gemini/config/plugins/
+cp -R plugins/agy/codex-companion ~/.gemini/config/plugins/
 ```
 
 **Development registration:** instead of installing a second copy, add an entry to the personal discovery manifest `~/.gemini/config/plugins.json`, preserving any existing entries:
@@ -55,7 +55,7 @@ cp -R plugins/agy/gemini-codex-collab ~/.gemini/config/plugins/
   "entries": [
     {
       "path": "/absolute/path/to/t-skills/plugins/agy",
-      "include_only": ["gemini-codex-collab"]
+      "include_only": ["codex-companion"]
     }
   ]
 }
@@ -95,7 +95,7 @@ Future standalone skills in `skills/shared/` and `skills/codex/` can be installe
 ## Development checks
 
 ```sh
-python3 -B -m unittest discover -s plugins/agy/gemini-codex-collab/server/tests -v
+python3 -B -m unittest discover -s plugins/agy/codex-companion/server/tests -v
 python3 -B -m unittest discover -s plugins/codex/gemini-companion/server/tests -v
 ```
 

@@ -12,7 +12,7 @@ jobs:
           python-version: '3.11'
       - name: Unit and MCP integration tests
         run: |
-          python3 -B -m unittest discover -s plugins/agy/gemini-codex-collab/server/tests -v
+          python3 -B -m unittest discover -s plugins/agy/codex-companion/server/tests -v
           python3 -B -m unittest discover -s plugins/codex/gemini-companion/server/tests -v
       - name: Scan repository for machine-specific paths
         run: |

@@ -1,11 +1,11 @@
-# Gemini × Codex collaboration routing principles
+# Codex Companion routing principles
 
-When the gemini-codex-collab MCP tools are available, combine Gemini's strengths in communication and synthesis with local Codex (GPT)'s engineering rigor.
+When the codex-companion MCP tools are available, combine Gemini's strengths in communication and synthesis with local Codex (GPT)'s engineering rigor.
 
 1. **Everyday interaction, reporting, documentation, and lightweight questions → Gemini directly**
    - Handle concept explanations, plan summaries, meeting/progress reports, documentation, quick code reading, and tiny single-location wording or one-line changes directly. Do not invoke Codex unnecessarily.
 2. **Design discussion, architecture decisions, and complex analysis → two Codex perspectives**
-   - For non-trivial designs, technology choices, refactoring plans, or difficult bug diagnosis, load the gemini-codex-collab skill and call `codex_council_discuss` to run Critic (identify gaps) and Pragmatist (keep the direction focused) in parallel.
+   - For non-trivial designs, technology choices, refactoring plans, or difficult bug diagnosis, load the codex-companion skill and call `codex_council_discuss` to run Critic (identify gaps) and Pragmatist (keep the direction focused) in parallel.
    - Converge within one or two rounds. Gemini synthesizes insights, disagreements, and recommendations and aligns with the user before proceeding.
 3. **Implementation → prefer Codex execution with self-checks**
    - After plan confirmation, or for clear multi-file implementation, scripting, and engineering debugging, give `codex_execute` a natural, high-signal handoff and ask it to complete appropriate self-checks.

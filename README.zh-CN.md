@@ -20,7 +20,7 @@
 
 | 资产 | 版本 | 平台 | 简介 |
 | --- | --- | --- | --- |
-| [gemini-codex-collab](plugins/agy/gemini-codex-collab/README.zh-CN.md) | 0.3.0 | Antigravity | Gemini 主导、本机 Codex 协作，涵盖双视角方案研讨、实现及独立审查。 |
+| [codex-companion](plugins/agy/codex-companion/README.zh-CN.md) | 0.3.0 | Antigravity | Gemini 主导、本机 Codex 协作，涵盖双视角方案研讨、实现及独立审查。 |
 | [gemini-companion](plugins/codex/gemini-companion/README.zh-CN.md) | 0.1.0 | Codex | Codex 主导、本机 Gemini 只读协作，涵盖技术沟通、文档起草及独立审查。 |
 
 ## 安装
@@ -37,15 +37,15 @@ cd t-skills
 **CLI（推荐）：** 安装具体插件目录，而不是仓库根目录。
 
 ```sh
-agy plugin install "$PWD/plugins/agy/gemini-codex-collab"
+agy plugin install "$PWD/plugins/agy/codex-companion"
 agy plugin list
 ```
 
-**手动拷贝：** 首次安装时，将完整插件目录复制到个人插件目录，再在插件管理器中启用。升级请参阅[插件说明](plugins/agy/gemini-codex-collab/README.zh-CN.md)。
+**手动拷贝：** 首次安装时，将完整插件目录复制到个人插件目录，再在插件管理器中启用。升级请参阅[插件说明](plugins/agy/codex-companion/README.zh-CN.md)。
 
 ```sh
 mkdir -p ~/.gemini/config/plugins
-cp -R plugins/agy/gemini-codex-collab ~/.gemini/config/plugins/
+cp -R plugins/agy/codex-companion ~/.gemini/config/plugins/
 ```
 
 **开发注册：** 不安装第二份副本，在个人发现清单 `~/.gemini/config/plugins.json` 中添加条目，保留已有条目：
@@ -55,7 +55,7 @@ cp -R plugins/agy/gemini-codex-collab ~/.gemini/config/plugins/
   "entries": [
     {
       "path": "/absolute/path/to/t-skills/plugins/agy",
-      "include_only": ["gemini-codex-collab"]
+      "include_only": ["codex-companion"]
     }
   ]
 }
@@ -95,7 +95,7 @@ codex plugin add gemini-companion@t-skills
 ## 开发自检
 
 ```sh
-python3 -B -m unittest discover -s plugins/agy/gemini-codex-collab/server/tests -v
+python3 -B -m unittest discover -s plugins/agy/codex-companion/server/tests -v
 python3 -B -m unittest discover -s plugins/codex/gemini-companion/server/tests -v
 ```
 

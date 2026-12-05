@@ -1,8 +1,8 @@
-# Gemini × Codex 双模型协作
+# Codex Companion
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**v0.3.0** — 将 Gemini 的沟通、综合与文档输出和本机 Codex 的双视角方案研讨、严谨实现及独立验证结合起来的 Antigravity 插件。MCP Server 仅使用 Python 标准库。
+**v0.3.0** — Antigravity 侧 Gemini 主导、本机 Codex 协作的插件，将 Gemini 的沟通、综合与文档输出和 Codex 的双视角方案研讨、严谨实现及独立验证结合起来。MCP Server 仅使用 Python 标准库。
 
 ## 核心分工
 
@@ -25,7 +25,7 @@
 克隆 [t-skills](https://github.com/t-shao/t-skills) 后，在仓库根目录执行：
 
 ```sh
-agy plugin install "$PWD/plugins/agy/gemini-codex-collab"
+agy plugin install "$PWD/plugins/agy/codex-companion"
 agy plugin list
 ```
 
@@ -33,7 +33,7 @@ agy plugin list
 
 升级时获取新版本，重新安装插件目录（或替换手动拷贝的目录），并开启新会话以加载新版代码。开发注册方式只需更新仓库。若从 v0.2.x 升级，请提前备份旧版随插件发布的 `models.json` 中的个性化配置，将需要的差量覆盖迁移至下文的独立用户文件，不要覆盖新版发布默认配置。
 
-卸载已安装的插件可运行 `agy plugin uninstall gemini-codex-collab` 或使用插件管理器；手动拷贝的插件则移除其安装目录；开发注册方式则移除对应注册条目。如希望保留用户配置，卸载前请备份用户文件。
+卸载已安装的插件可运行 `agy plugin uninstall codex-companion` 或使用插件管理器；手动拷贝的插件则移除其安装目录；开发注册方式则移除对应注册条目。如希望保留用户配置，卸载前请备份用户文件。
 
 ## 快速开始
 
@@ -50,9 +50,9 @@ agy plugin list
 1. 内置兜底默认值。
 2. 插件目录内只读的发布默认配置 `models.json`。
 3. 独立的用户持久化覆盖文件 `models.json`。
-4. 可选的工作区根目录 `.codex-collab.json`（受白名单限制）。
+4. 可选的工作区根目录 `.codex-companion.json`（受白名单限制）。
 
-用户配置文件路径的选择优先级：Python API 显式指定配置路径、环境变量 `CODEX_COLLAB_CONFIG`、Antigravity 提供的数据目录 `$PLUGIN_DATA/models.json`、最后回退至 `~/.config/gemini-codex-collab/models.json`。发布默认配置不会被写回。调用 `codex_get_config` 查看 `active_config`、`user_config_path`、`shipped_config_path`、`codex_cli_defaults` 和 `available_codex_models`（本机缓存）。元数据按合并顺序列出已加载的配置来源。
+用户配置文件路径的选择优先级：Python API 显式指定配置路径、环境变量 `CODEX_COMPANION_CONFIG`、Antigravity 提供的数据目录 `$PLUGIN_DATA/models.json`、最后回退至 `~/.config/codex-companion/models.json`。发布默认配置不会被写回。调用 `codex_get_config` 查看 `active_config`、`user_config_path`、`shipped_config_path`、`codex_cli_defaults` 和 `available_codex_models`（本机缓存）。元数据按合并顺序列出已加载的配置来源。
 
 可以直接编辑用户配置，或请 Gemini 调用 `codex_set_role_model`。工具仅将显式指定的字段差量原子写入，并通过 POSIX 文件锁（其他平台采用进程内锁）串行化并发工具更新；修改立即生效，无需重启。例如：
 
@@ -77,7 +77,7 @@ agy plugin list
 
 ### 工作区覆盖安全白名单
 
-工作区根目录的 `.codex-collab.json` 只允许顶层键 **`roles`**，其中仅允许四个合法角色名称，以及以下字段：`model`（非空模型 slug 或 `default`）、`reasoning_effort`（上述合法字符串）、`timeout_seconds`（正整数或自适应别名）。
+工作区根目录的 `.codex-companion.json` 只允许顶层键 **`roles`**，其中仅允许四个合法角色名称，以及以下字段：`model`（非空模型 slug 或 `default`）、`reasoning_effort`（上述合法字符串）、`timeout_seconds`（正整数或自适应别名）。
 
 ```json
 {
@@ -105,7 +105,7 @@ agy plugin list
 
 研讨、单角色、执行及验证工具默认同步等待 45 秒，可通过每次调用的 `wait_seconds` 调整至 0–150 秒。快任务直接返回完整结果；超过同步等待上限时，工具返回 `status: "running"`、`job_id` 及实时 `progress` 快照，Codex 继续在后台执行。快照包含自增序号、各角色的状态与阶段、脱敏活动摘要、距最近活动/输出的时间、命令完成及重连计数，以及最多八条最近里程碑。Council 两路独立更新；快照包含脱敏后的最近 Agent 阶段说明摘要（`latest_agent_note`）、最多 15 个最近改动文件路径（`files_changed`）及累计去重文件数，并展示包含关键子命令和相对路径目标的脱敏命令摘要。匹配的命令开始与完成事件合并为一条里程碑，不暴露原始输出、heredoc 正文或补丁。内置 Git review 提供输出静默时长，但无 JSONL 事件细节。重连告警和回合结束事件均不代表进程已结束。
 
-Gemini 每次续等前，先根据最新快照用用户主要语言播报 1–2 句进展，再携带该 ID 调用 `codex_job_status`（优先省略 `wait_seconds`，默认同为 45 秒，环境变量 `CODEX_COLLAB_SYNC_WAIT_SECONDS` 可覆盖默认值），直至 `status: "completed"`，再检查 `ok` 与最终结果。等待时间传零可立即查询。任务保存在当前 MCP Server 进程中，重启后任务登记信息会丢失。关闭 MCP stdin 或正常退出服务时会终止活跃 Codex 子进程（POSIX 下终止整个进程组）。若超长 JSONL 行导致回退回复不可靠，且最终消息文件为空，任务会明确报错而非返回旧回复。Council 单路失败不会丢弃另一路的成功回复。
+Gemini 每次续等前，先根据最新快照用用户主要语言播报 1–2 句进展，再携带该 ID 调用 `codex_job_status`（优先省略 `wait_seconds`，默认同为 45 秒，环境变量 `CODEX_COMPANION_SYNC_WAIT_SECONDS` 可覆盖默认值），直至 `status: "completed"`，再检查 `ok` 与最终结果。等待时间传零可立即查询。任务保存在当前 MCP Server 进程中，重启后任务登记信息会丢失。关闭 MCP stdin 或正常退出服务时会终止活跃 Codex 子进程（POSIX 下终止整个进程组）。若超长 JSONL 行导致回退回复不可靠，且最终消息文件为空，任务会明确报错而非返回旧回复。Council 单路失败不会丢弃另一路的成功回复。
 
 ## 常见排障
 
@@ -121,7 +121,7 @@ Gemini 每次续等前，先根据最新快照用用户主要语言播报 1–2 
 在仓库根目录运行：
 
 ```sh
-python3 -B -m unittest discover -s plugins/agy/gemini-codex-collab/server/tests -v
+python3 -B -m unittest discover -s plugins/agy/codex-companion/server/tests -v
 ```
 
 测试使用模拟 Codex 可执行文件和真实 MCP stdio 交互，不需要调用真实模型。

@@ -33,7 +33,7 @@ from config_loader import (
     update_role_config,
 )
 
-SERVER_NAME = "gemini-codex-collab"
+SERVER_NAME = "codex-companion"
 SERVER_VERSION = "0.3.0"
 DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 
@@ -230,7 +230,7 @@ TOOLS: List[Dict[str, Any]] = [
             "properties": {
                 "workspace_dir": {
                     "type": "string",
-                    "description": "Optional workspace path to include its .codex-collab.json overrides.",
+                    "description": "Optional workspace path to include its .codex-companion.json overrides.",
                 },
             },
         },
@@ -332,7 +332,7 @@ def _tool_result(data: Dict[str, Any], is_error: bool = False) -> Dict[str, Any]
 
 def _resolve_wait_seconds(value: Any) -> float:
     if value is None:
-        env_raw = os.environ.get("CODEX_COLLAB_SYNC_WAIT_SECONDS")
+        env_raw = os.environ.get("CODEX_COMPANION_SYNC_WAIT_SECONDS")
         if env_raw is not None and env_raw.strip():
             try:
                 parsed = float(env_raw.strip())

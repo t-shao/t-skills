@@ -1,4 +1,4 @@
-"""Hot-reloaded model & role configuration loader for gemini-codex-collab."""
+"""Hot-reloaded model & role configuration loader for codex-companion."""
 
 from __future__ import annotations
 
@@ -78,13 +78,13 @@ BUILTIN_DEFAULT_CONFIG: Dict[str, Any] = {
 def get_user_config_path(explicit_path: Optional[str] = None) -> Path:
     if explicit_path:
         return Path(explicit_path).expanduser().resolve()
-    env_path = os.environ.get("CODEX_COLLAB_CONFIG")
+    env_path = os.environ.get("CODEX_COMPANION_CONFIG")
     if env_path:
         return Path(env_path).expanduser().resolve()
     plugin_data = os.environ.get("PLUGIN_DATA")
     if plugin_data:
         return (Path(plugin_data).expanduser() / "models.json").resolve()
-    return (Path.home() / ".config" / "gemini-codex-collab" / "models.json").resolve()
+    return (Path.home() / ".config" / "codex-companion" / "models.json").resolve()
 
 
 # Compatibility alias: configuration writes now target the user layer.
@@ -173,7 +173,7 @@ def load_config(
         sources.append(str(path))
 
     if workspace_dir:
-        ws_override = Path(workspace_dir).expanduser() / ".codex-collab.json"
+        ws_override = Path(workspace_dir).expanduser() / ".codex-companion.json"
         if ws_override.is_file():
             override = _read_json_file(ws_override)
             _validate_workspace_override(override)
@@ -247,15 +247,15 @@ def _validate_workspace_override(override: Dict[str, Any]) -> None:
     """Untrusted project configuration may only select models and runtime settings."""
     for key in override:
         if key != "roles":
-            raise ValueError(f".codex-collab.json: top-level key '{key}' is not allowed; only 'roles' is permitted.")
+            raise ValueError(f".codex-companion.json: top-level key '{key}' is not allowed; only 'roles' is permitted.")
     roles = override.get("roles", {})
     if not isinstance(roles, dict):
-        raise ValueError(".codex-collab.json: 'roles' must be an object.")
+        raise ValueError(".codex-companion.json: 'roles' must be an object.")
     for role, fields in roles.items():
         if role not in VALID_ROLES:
-            raise ValueError(f".codex-collab.json: unknown role '{role}'.")
+            raise ValueError(f".codex-companion.json: unknown role '{role}'.")
         if not isinstance(fields, dict):
-            raise ValueError(f".codex-collab.json: role '{role}' must be an object.")
+            raise ValueError(f".codex-companion.json: role '{role}' must be an object.")
         for field, value in fields.items():
             try:
                 if field == "model":
@@ -268,7 +268,7 @@ def _validate_workspace_override(override: Dict[str, Any]) -> None:
                 else:
                     raise ValueError(f"field '{field}' is not allowed.")
             except ValueError as exc:
-                raise ValueError(f".codex-collab.json: role '{role}', field '{field}': {exc}") from exc
+                raise ValueError(f".codex-companion.json: role '{role}', field '{field}': {exc}") from exc
 
 
 def resolve_role_runtime(

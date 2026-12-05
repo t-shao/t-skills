@@ -1,4 +1,4 @@
-"""Unit and end-to-end MCP stdio integration tests for gemini-codex-collab."""
+"""Unit and end-to-end MCP stdio integration tests for codex-companion."""
 
 from __future__ import annotations
 
@@ -397,7 +397,7 @@ class ConfigLoaderTests(unittest.TestCase):
     def test_hot_reload_and_workspace_override(self) -> None:
         ws = self.root / "repo"
         ws.mkdir()
-        (ws / ".codex-collab.json").write_text(
+        (ws / ".codex-companion.json").write_text(
             json.dumps({"roles": {"executor": {"model": "gpt-6.2-sol", "reasoning_effort": "xhigh"}}}),
             encoding="utf-8",
         )
@@ -498,7 +498,7 @@ class ConfigLoaderTests(unittest.TestCase):
         }))
         ws = self.root / "workspace"
         ws.mkdir()
-        override = ws / ".codex-collab.json"
+        override = ws / ".codex-companion.json"
         override.write_text(json.dumps({"roles": {"executor": {"model": "workspace-model"}}}))
         cfg = load_config(str(ws), str(self.config_path), str(shipped))
         self.assertEqual(cfg["codex_bin"], "shipped-codex")
@@ -544,7 +544,7 @@ class ConfigLoaderTests(unittest.TestCase):
     def test_workspace_rejects_forbidden_keys_and_invalid_values(self) -> None:
         ws = self.root / "workspace"
         ws.mkdir()
-        override = ws / ".codex-collab.json"
+        override = ws / ".codex-companion.json"
         cases = [
             {"codex_bin": "/mock/codex"},
             {"default_timeout_seconds": 5},
@@ -565,13 +565,13 @@ class ConfigLoaderTests(unittest.TestCase):
         for case in cases:
             with self.subTest(case=case):
                 override.write_text(json.dumps(case))
-                with self.assertRaisesRegex(ValueError, r"\.codex-collab\.json"):
+                with self.assertRaisesRegex(ValueError, r"\.codex-companion\.json"):
                     load_config(str(ws), str(self.config_path))
 
     def test_workspace_accepts_all_allowed_fields(self) -> None:
         ws = self.root / "workspace"
         ws.mkdir()
-        (ws / ".codex-collab.json").write_text(json.dumps({"roles": {
+        (ws / ".codex-companion.json").write_text(json.dumps({"roles": {
             "critic": {"model": "default", "reasoning_effort": "", "timeout_seconds": "adaptive"},
             "executor": {"model": "custom/model-v2", "reasoning_effort": "xhigh", "timeout_seconds": 5000},
         }}))
@@ -585,12 +585,12 @@ class ConfigLoaderTests(unittest.TestCase):
 
     def test_user_configuration_path_precedence(self) -> None:
         with patch.dict(os.environ, {}, clear=True), patch("config_loader.Path.home", return_value=self.root):
-            fallback = self.root / ".config/gemini-codex-collab/models.json"
+            fallback = self.root / ".config/codex-companion/models.json"
             self.assertEqual(get_user_config_path(), fallback.resolve())
             self.assertEqual(get_config_path(), fallback.resolve())
             os.environ["PLUGIN_DATA"] = str(self.root / "plugin-data")
             self.assertEqual(get_user_config_path(), (self.root / "plugin-data/models.json").resolve())
-            os.environ["CODEX_COLLAB_CONFIG"] = str(self.root / "custom.json")
+            os.environ["CODEX_COMPANION_CONFIG"] = str(self.root / "custom.json")
             self.assertEqual(get_user_config_path(), (self.root / "custom.json").resolve())
             self.assertEqual(get_user_config_path(str(self.config_path)), self.config_path.resolve())
 
@@ -832,7 +832,7 @@ class RepositoryScanTests(unittest.TestCase):
 
 class MockCodexAndMcpTests(unittest.TestCase):
     def setUp(self) -> None:
-        env_patch = patch.dict(os.environ, {"CODEX_COLLAB_SYNC_WAIT_SECONDS": "45", "MOCK_CODEX_DELAY": "0"})
+        env_patch = patch.dict(os.environ, {"CODEX_COMPANION_SYNC_WAIT_SECONDS": "45", "MOCK_CODEX_DELAY": "0"})
         env_patch.start()
         self.addCleanup(env_patch.stop)
         self.tmpdir = tempfile.TemporaryDirectory()
@@ -1096,7 +1096,7 @@ class MockCodexAndMcpTests(unittest.TestCase):
     def test_mcp_stdio_end_to_end_handshake_and_tools(self) -> None:
         mcp_script = SERVER_DIR / "mcp_server.py"
         env = os.environ.copy()
-        env["CODEX_COLLAB_CONFIG"] = str(self.config_path)
+        env["CODEX_COMPANION_CONFIG"] = str(self.config_path)
 
         requests = [
             {
@@ -1155,7 +1155,7 @@ class MockCodexAndMcpTests(unittest.TestCase):
         by_id = {resp["id"]: resp for resp in responses}
 
         self.assertEqual(by_id[1]["result"]["protocolVersion"], "2025-03-26")
-        self.assertEqual(by_id[1]["result"]["serverInfo"]["name"], "gemini-codex-collab")
+        self.assertEqual(by_id[1]["result"]["serverInfo"]["name"], "codex-companion")
         self.assertEqual(by_id[1]["result"]["serverInfo"]["version"], "0.3.0")
         self.assertEqual(by_id[2]["result"], {})
 
@@ -1195,7 +1195,7 @@ class MockCodexAndMcpTests(unittest.TestCase):
         self.assertEqual(update_payload["updated_role_config"]["model"], "gpt-6.2-sol")
 
     def test_mcp_stdio_adaptive_settings_and_dispatch(self) -> None:
-        env = {**os.environ, "CODEX_COLLAB_CONFIG": str(self.config_path)}
+        env = {**os.environ, "CODEX_COMPANION_CONFIG": str(self.config_path)}
         requests = [{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}]
 
         def call(name, **arguments):
@@ -1279,7 +1279,7 @@ class MockCodexAndMcpTests(unittest.TestCase):
     def test_mcp_stdio_async_job_continuation(self) -> None:
         env = {
             **os.environ,
-            "CODEX_COLLAB_CONFIG": str(self.config_path),
+            "CODEX_COMPANION_CONFIG": str(self.config_path),
             "MOCK_CODEX_DELAY": "0.35",
         }
         proc = subprocess.Popen(
@@ -1308,7 +1308,7 @@ class MockCodexAndMcpTests(unittest.TestCase):
                     "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "test"}},
                 }
             )
-            self.assertEqual(init_resp["result"]["serverInfo"]["name"], "gemini-codex-collab")
+            self.assertEqual(init_resp["result"]["serverInfo"]["name"], "codex-companion")
 
             # 1) Long-running job with wait_seconds=0 immediately hands off a job_id
             start_resp = rpc(
@@ -1408,7 +1408,7 @@ class MockCodexAndMcpTests(unittest.TestCase):
             "STREAM_MODE": mode,
             "STREAM_GATE": str(self.gate),
             "STREAM_PID": str(self.root / "pid"),
-            "CODEX_COLLAB_CONFIG": str(self.config_path),
+            "CODEX_COMPANION_CONFIG": str(self.config_path),
         }
         return env
 
@@ -1911,9 +1911,9 @@ class MockCodexAndMcpTests(unittest.TestCase):
 
     def test_default_sync_wait_and_override(self):
         from mcp_server import _resolve_wait_seconds
-        with patch.dict(os.environ, {"CODEX_COLLAB_SYNC_WAIT_SECONDS": ""}):
+        with patch.dict(os.environ, {"CODEX_COMPANION_SYNC_WAIT_SECONDS": ""}):
             self.assertEqual(_resolve_wait_seconds(None), 45)
-        with patch.dict(os.environ, {"CODEX_COLLAB_SYNC_WAIT_SECONDS": "7"}):
+        with patch.dict(os.environ, {"CODEX_COMPANION_SYNC_WAIT_SECONDS": "7"}):
             self.assertEqual(_resolve_wait_seconds(None), 7)
             self.assertEqual(_resolve_wait_seconds(0), 0)
             self.assertEqual(_resolve_wait_seconds(999), 150)

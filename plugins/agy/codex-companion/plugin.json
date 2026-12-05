@@ -1,10 +1,10 @@
 {
-  "name": "gemini-codex-collab",
-  "displayName": "Gemini × Codex Collab",
+  "name": "codex-companion",
+  "displayName": "Codex Companion",
   "description": "Combine Gemini's communication and synthesis with local Codex for parallel design discussions, implementation with self-checks, and independent verification using hot-reloaded role settings.",
   "version": "0.3.0",
   "author": "Tong Shao",
-  "homepage": "https://github.com/t-shao/t-skills/tree/main/plugins/agy/gemini-codex-collab",
+  "homepage": "https://github.com/t-shao/t-skills/tree/main/plugins/agy/codex-companion",
   "repository": "https://github.com/t-shao/t-skills",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
