@@ -426,7 +426,7 @@ def _oversized_command_event(head: bytes, tail: bytes) -> Optional[Dict[str, Any
     if (event.get("type") != "item.completed" or not isinstance(item, dict)
             or item.get("type") != "command_execution"):
         return None
-    command_item = {"type": "command_execution", "command": item.get("command")}
+    command_item = {"type": "command_execution", "command": item.get("command"), "id": item.get("id")}
     if type(item.get("exit_code")) is int:
         command_item["exit_code"] = item["exit_code"]
     else:
@@ -719,7 +719,7 @@ def _tracked_role(fixed_role: Optional[str] = None):
             role = fixed_role or kwargs["role"]
             tracker = kwargs.get("progress_tracker")
             if tracker is None:
-                tracker = JobProgressTracker()
+                tracker = JobProgressTracker(workspace_dir=kwargs.get("workspace_dir") or os.getcwd())
                 kwargs["progress_tracker"] = tracker
             tracker.ensure_role(role)
             try:
@@ -908,7 +908,7 @@ def run_council(
 ) -> Dict[str, Any]:
     """Run Critic and Pragmatist in parallel (read-only) for fast dual-perspective design discussion."""
     if progress_tracker is None:
-        progress_tracker = JobProgressTracker()
+        progress_tracker = JobProgressTracker(workspace_dir=workspace_dir or os.getcwd())
     for role in ("critic", "pragmatist"):
         progress_tracker.ensure_role(role)
     cwd = resolve_workspace_dir(workspace_dir)

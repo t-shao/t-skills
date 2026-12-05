@@ -24,6 +24,7 @@ if str(SERVER_DIR) not in sys.path:
 
 import config_loader
 import codex_runner
+from job_progress import command_summary
 from codex_runner import (
     JobProgressTracker,
     build_exec_command,
@@ -136,7 +137,11 @@ if mode == "stress":
           "X" * (2 * 1024 * 1024) + '"}}', flush=True)
 prompt = "" if mode == "orphan_pipe" else sys.stdin.read()
 emit("thread.started", thread_id="stream-session")
-emit("item.started", item={"type": "command_execution", "command":
+if mode == "gate":
+    emit("item.completed", item={"type": "agent_message", "text": "Checking tests. token=DEMO_PRIVATE_VALUE"})
+    emit("item.completed", item={"type": "file_change", "changes": [
+        {"path": str(Path.cwd() / "server" / "test.py"), "kind": "update"}]})
+emit("item.started", item={"type": "command_execution", "id": "command-1", "command":
      "/bin/zsh -lc 'pytest --token DEMO_PRIVATE_VALUE'"})
 if mode == "shutdown":
     if os.name == "posix":
@@ -163,7 +168,7 @@ if mode in ("oversized_final", "oversized_final_file", "oversized_then_new"):
         emit("item.completed", item={"type": "agent_message", "text": "new fallback result"})
     sys.exit(0)
 if mode in ("oversized_command", "oversized_command_no_code"):
-    item = {"type": "command_execution", "command": "pytest --token DEMO_PRIVATE_VALUE",
+    item = {"type": "command_execution", "id": "command-1", "command": "pytest --token DEMO_PRIVATE_VALUE",
             "aggregated_output": "SECRET_PAYLOAD" * 150000}
     if mode == "oversized_command":
         item["exit_code"] = 0
@@ -197,6 +202,151 @@ if mode == "orphan_pipe":
         "exec('while not gate.exists() and time.monotonic()<deadline: time.sleep(0.01)'); "
         "gate.with_suffix('.done').touch()"])
 """
+
+
+
+class JobProgressTests(unittest.TestCase):
+    def setUp(self):
+        self.workspace = str(Path.cwd() / "mock-workspace")
+        self.tracker = JobProgressTracker(["executor"], workspace_dir=self.workspace)
+
+    def event(self, item_type, event_type="item.completed", **fields):
+        self.tracker.event("executor", {"type": event_type, "item": {"type": item_type, **fields}})
+
+    def role(self):
+        return self.tracker.snapshot()["roles"]["executor"]
+
+    def test_agent_note_sanitization(self):
+        self.assertIsNone(self.role()["latest_agent_note"])
+        self.event("agent_message", text="```python\nPRIVATE_CODE\n```")
+        self.assertEqual(self.role()["current_activity"], "Agent message received")
+        self.assertIsNone(self.role()["latest_agent_note"])
+        self.event("agent_message", content=[
+            {"text": "Inspecting\n  server/job_progress.py."},
+            {"text": "```python\nPRIVATE_CODE\n```"},
+            {"text": "*** Begin Patch\n+PRIVATE_PATCH\n*** End Patch"},
+            {"text": "Bearer DEMO_BEARER token='DEMO TOKEN' sk-DEMO_SK ghp_DEMO_GH AIzaDEMO_GOOGLE"},
+            {"text": "@@ -1 +1 @@\n+PRIVATE_HUNK"},
+        ])
+        note = self.role()["latest_agent_note"]
+        self.assertTrue(note.startswith("Inspecting server/job_progress.py."))
+        self.assertEqual(note.count("[REDACTED]"), 5)
+        self.assertEqual(self.role()["recent_milestones"][-1]["summary"], note)
+        self.assertNotIn("DEMO", json.dumps(self.role()))
+        self.assertNotIn("PRIVATE_", json.dumps(self.role()))
+        self.event("agent_message", text="Reviewing " + "x" * 300 + " secret=DEMO_SECRET")
+        self.assertEqual(len(self.role()["latest_agent_note"]), 160)
+        self.assertEqual(self.role()["current_activity"], self.role()["latest_agent_note"])
+
+    def test_agent_note_paths_and_quoted_credentials(self):
+        external = str(Path("/") / "Users" / "PRIVATE_NAME" / "PRIVATE_PARENT" / "outside.py")
+        internal = os.path.join(self.workspace, "server", "job_progress.py")
+        self.event("agent_message", text=f"Checked `{internal}` and file://{external}")
+        self.assertIn(os.path.join("server", "job_progress.py"), self.role()["latest_agent_note"])
+        self.assertIn("outside.py", self.role()["latest_agent_note"])
+        self.assertNotIn("PRIVATE_", self.role()["latest_agent_note"])
+        self.event("agent_message", text=r'password="DEMO\"SECRET" Bearer "DEMO TOKEN"')
+        self.assertEqual(self.role()["latest_agent_note"], "password=[REDACTED] Bearer [REDACTED]")
+        self.event("agent_message", text="Working\n*** Begin Patch\n+PRIVATE_PATCH")
+        self.assertEqual(self.role()["latest_agent_note"], "Working")
+
+    def test_file_changes_track_unique_relative_paths(self):
+        self.event("file_change", changes=[
+            {"path": os.path.join(self.workspace, "server", "job_progress.py"), "kind": "update"},
+        ])
+        rel = os.path.join("server", "job_progress.py")
+        self.assertEqual(self.role()["current_activity"], "Updated " + rel)
+        self.event("file_change", file_path=rel, kind="update", patch="PRIVATE_PATCH")
+        self.assertEqual(self.role()["files_changed"], [rel])
+        self.assertEqual(self.role()["files_changed_count"], 1)
+        self.event("file_change", changes=[{"path": path, "kind": "add"} for path in ("a.py", "b.py", "c.py")])
+        self.assertEqual(self.role()["current_activity"], "Changed 3 files: a.py, b.py, c.py")
+        external = str(Path("/") / "Users" / "PRIVATE_NAME" / "PRIVATE_DIR" / "outside.py")
+        self.event("file_change", path=external, kind="delete")
+        self.assertEqual(self.role()["current_activity"], "Deleted outside.py")
+        self.event("file_change", path=os.path.join("..", "private-parent", "other.py"))
+        self.assertEqual(self.role()["files_changed"][-2:], ["outside.py", "other.py"])
+        self.assertNotIn("PRIVATE_", json.dumps(self.role()))
+        self.assertNotIn("private-parent", json.dumps(self.role()))
+        for n in range(20):
+            self.event("file_change", path=f"file{n}.py")
+        self.assertEqual(self.role()["files_changed"], [f"file{n}.py" for n in range(5, 20)])
+        self.assertEqual(self.role()["files_changed_count"], 26)
+        self.event("file_change", path=rel)
+        self.assertEqual(self.role()["files_changed"][-1], rel)
+        self.assertEqual(self.role()["files_changed_count"], 26)
+        snapshot = self.role()
+        snapshot["files_changed"].clear()
+        self.assertEqual(len(self.role()["files_changed"]), 15)
+
+    def test_command_summary_targets_and_inline_payloads(self):
+        target = os.path.join(self.workspace, "server", "job_progress.py")
+        rel = os.path.join("server", "job_progress.py")
+        for command, expected in [
+            (f"cd {self.workspace} && python3 -B -m unittest server.tests", "python3 -B -m unittest server.tests"),
+            (f"set -euo pipefail; cd {self.workspace}; git status --short", "git status --short"),
+            ("set -e\nAPI_KEY=DEMO_KEY git status --short", "git status --short"),
+            (f"cat > {target} <<'EOF'\nPRIVATE_BODY\nEOF", f"write {rel}"),
+            (f"tee {target} <<'EOF'\nPRIVATE_BODY\nEOF", f"write {rel}"),
+            ("python3 - <<'PY'\nPRIVATE_BODY\nPY", "python3 - (inline script)"),
+            (f"git diff {target}", f"git diff {rel}"),
+            ("/bin/zsh -lc 'git status --short'", "git status --short"),
+            ("bash -c 'git status --short'", "git status --short"),
+            ("/bin/zsh -lc 'python3 - <<PY\n" + "PRIVATE_BODY" * 1000 + "\nPY'", "python3 - (inline script)"),
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(command_summary(command, self.workspace), expected)
+        self.assertEqual(command_summary("git status --short"), "git status --short")
+        self.assertLessEqual(len(command_summary("git diff " + "x" * 300)), 90)
+
+    def test_command_summary_redacts_credentials_and_external_paths(self):
+        external = str(Path("/") / "home" / "DEMO_NAME" / "DEMO_DIR" / "test.py")
+        cases = [
+            ("curl -H 'Authorization: Bearer DEMO_BEARER' https://example.org", "curl -H=[REDACTED]"),
+            ("curl --header='Cookie: a=DEMO_COOKIE; b=DEMO_SECOND'", "curl --header=[REDACTED]"),
+            ("curl -H 'X-API-Key: DEMO_HEADER'", "curl -H=[REDACTED]"),
+            ("curl -HCookie: session=DEMO_HEADER", "curl -H=[REDACTED]"),
+            ("curl --header 'Authorization: Bearer DEMO_HEADER'", "curl --header=[REDACTED]"),
+            ("pytest --token=DEMO_TOKEN --password 'DEMO PASSWORD' --api-key DEMO_KEY --secret DEMO_SECRET", "pytest --token=[REDACTED]"),
+            ("API_KEY='DEMO KEY' TOKEN=DEMO_TOKEN git status --short", "git status --short"),
+            ("git clone https://DEMO_USER:DEMO_PASSWORD@example.org/repo", "https://[REDACTED]@example.org/repo"),
+            ("pytest sk-DEMO_SK ghp_DEMO_GH AIzaDEMO_GOOGLE", "pytest [REDACTED] [REDACTED] [REDACTED]"),
+            (f"python3 {external}", "python3 test.py"),
+        ]
+        for command, expected in cases:
+            with self.subTest(command=command):
+                summary = command_summary(command, self.workspace)
+                self.assertIn(expected, summary)
+                self.assertNotIn("DEMO", summary)
+                self.assertLessEqual(len(summary), 90)
+
+    def test_command_milestones_merge_by_id_and_keep_eight(self):
+        with patch("job_progress.time.monotonic", return_value=100):
+            tracker = JobProgressTracker(["executor"])
+        def event(event_type, **fields):
+            tracker.event("executor", {"type": event_type, "item": {
+                "type": "command_execution", "id": "PRIVATE_ITEM_ID", **fields}})
+        with patch("job_progress.time.monotonic", return_value=101):
+            event("item.started", command="git status --short")
+        tracker.event("executor", {"type": "turn.started"})
+        with patch("job_progress.time.monotonic", return_value=104):
+            event("item.completed", exit_code=0)  # Recovered completion may have no command preview.
+        role = tracker.snapshot()["roles"]["executor"]
+        self.assertEqual(role["commands_completed"], 1)
+        self.assertEqual(len(role["recent_milestones"]), 2)
+        self.assertEqual(role["recent_milestones"][0], {
+            "elapsed_seconds": 4, "kind": "command_completed",
+            "summary": "Command completed (exit 0): git status --short",
+        })
+        self.assertNotIn("PRIVATE_ITEM_ID", json.dumps(role))
+        for n in range(10):
+            self.event("command_execution", "item.started", id=f"cmd{n}", command="git status --short")
+            self.event("command_execution", id=f"cmd{n}", command="git status --short", exit_code=n)
+        role = self.role()
+        self.assertEqual(role["commands_completed"], 10)
+        self.assertEqual(len(role["recent_milestones"]), 8)
+        self.assertEqual(role["recent_milestones"][0]["summary"], "Command completed (exit 2): git status --short")
+        self.assertTrue(all(m["kind"] == "command_completed" for m in role["recent_milestones"]))
 
 
 class ConfigLoaderTests(unittest.TestCase):
@@ -495,6 +645,7 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import config_loader
 import codex_runner
+from job_progress import command_summary
 path, role, gate, ready = sys.argv[2:]
 original = config_loader._read_json_file
 def slow_read(path):
@@ -1332,7 +1483,10 @@ class MockCodexAndMcpTests(unittest.TestCase):
             self.assertGreaterEqual(progress["seq"], started["progress"]["seq"])
             self.assertGreater(progress["seq"], 0)
             self.assertEqual(role["state"], "running")
-            self.assertEqual(role["current_activity"], "Running command: pytest")
+            self.assertEqual(role["current_activity"], "Running command: pytest --token=[REDACTED]")
+            self.assertEqual(role["latest_agent_note"], "Checking tests. token=[REDACTED]")
+            self.assertEqual(role["files_changed"], [str(Path("server") / "test.py")])
+            self.assertEqual(role["files_changed_count"], 1)
             self.assertIsNotNone(role["last_activity_seconds_ago"])
             self.assertIsNotNone(role["last_output_seconds_ago"])
             self.assertNotIn("DEMO_PRIVATE_VALUE", json.dumps(progress))
@@ -1382,9 +1536,10 @@ class MockCodexAndMcpTests(unittest.TestCase):
         role = progress["roles"]["executor"]
         self.assertEqual(role["state"], "completed")
         self.assertEqual(role["commands_completed"], 1)
-        self.assertLessEqual(len(role["recent_milestones"]), 5)
+        self.assertLessEqual(len(role["recent_milestones"]), 8)
         self.assertLess(len(json.dumps(progress)), 2000)
-        for private in ("private stderr", "private stdout", "private patch", "fallback result"):
+        self.assertEqual(role["latest_agent_note"], "fallback result")
+        for private in ("private stderr", "private stdout", "private patch"):
             self.assertNotIn(private, json.dumps(progress))
 
     def test_reconnecting_is_nonterminal_and_final_success(self):
@@ -1456,8 +1611,8 @@ class MockCodexAndMcpTests(unittest.TestCase):
         snapshot = tracker.snapshot()
         role = snapshot["roles"]["executor"]
         self.assertEqual(role["commands_completed"], 12)
-        self.assertEqual(len(role["recent_milestones"]), 5)
-        self.assertTrue(all(len(m["summary"]) <= 80 for m in role["recent_milestones"]))
+        self.assertEqual(len(role["recent_milestones"]), 8)
+        self.assertTrue(all(len(m["summary"]) <= 126 for m in role["recent_milestones"]))
         role["recent_milestones"][0]["summary"] = "altered"
         self.assertNotIn("altered", json.dumps(tracker.snapshot()))
 
@@ -1556,8 +1711,8 @@ class MockCodexAndMcpTests(unittest.TestCase):
                     self.assertEqual(result["response"], expected)
 
     def test_oversized_command_completion_updates_live_progress(self):
-        for mode, summary in (("oversized_command", "Command completed (exit 0): pytest"),
-                              ("oversized_command_no_code", "Command completed: pytest")):
+        for mode, summary in (("oversized_command", "Command completed (exit 0): pytest --token=[REDACTED]"),
+                              ("oversized_command_no_code", "Command completed: pytest --token=[REDACTED]")):
             with self.subTest(mode=mode):
                 (self.root / "gate").unlink(missing_ok=True)
                 with self._stream_mcp(mode) as call:
@@ -1570,6 +1725,9 @@ class MockCodexAndMcpTests(unittest.TestCase):
                     self.assertEqual(role["state"], "running")
                     self.assertEqual(role["phase"], "working")
                     self.assertEqual(role["current_activity"], summary)
+                    command_milestones = [m for m in role["recent_milestones"] if m["kind"].startswith("command_")]
+                    self.assertEqual(len(command_milestones), 1)
+                    self.assertEqual(command_milestones[0]["kind"], "command_completed")
                     snapshot_text = json.dumps(progress)
                     self.assertNotIn("SECRET_PAYLOAD", snapshot_text)
                     self.assertNotIn("DEMO_PRIVATE_VALUE", snapshot_text)

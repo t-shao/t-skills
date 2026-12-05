@@ -399,7 +399,7 @@ def _start_and_wait_job(
         tool=tool_name,
         workspace_dir=workspace_dir,
         started_at=now,
-        progress=JobProgressTracker(roles),
+        progress=JobProgressTracker(roles, workspace_dir=workspace_dir or os.getcwd()),
     )
     with _JOBS_LOCK:
         _prune_jobs_locked(now)
