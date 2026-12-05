@@ -44,6 +44,21 @@ def _limit(text: str, size: int) -> str:
     return text if len(text) <= size else text[:size - 1] + "…"
 
 
+def _limit_boundary(text: str, size: int) -> str:
+    if len(text) <= size:
+        return text
+    # Include one lookahead character to recognize a sentence ending at size.
+    ends = [m.end() for m in re.finditer(r"[。！？]|[.!?](?=\s)", text[:size + 1])
+            if size - 100 <= m.end() <= size]
+    if ends:
+        return text[:ends[-1]]
+    # Safe text has already normalized whitespace to single spaces.
+    boundary = text.rfind(" ", size - 80, size)
+    if boundary != -1:
+        return text[:boundary] + "…"
+    return _limit(text, size)
+
+
 def _redact(text: str) -> str:
     # Header values can include several credentials (e.g. a Cookie list).
     # Discard the complete header line instead of guessing where values end.
@@ -111,7 +126,7 @@ def _agent_note(item: Dict[str, Any], workspace: Optional[str]) -> str:
     text = re.sub(r"```[\s\S]*?(?:```|\Z)", "", text)
     text = re.sub(r"\*\*\* Begin Patch[\s\S]*?(?:\*\*\* End Patch|\Z)", "", text)
     text = re.split(r"(?m)^\s*(?:@@|diff --git |--- a/|\*\*\* (?:Update|Add|Delete) File:)", text, maxsplit=1)[0]
-    return _limit(_safe_text(text, workspace), 160)
+    return _limit_boundary(_safe_text(text, workspace), 240)
 
 
 def _lexer(command: str, *, shell: bool = False) -> shlex.shlex:
@@ -297,6 +312,11 @@ class JobProgressTracker:
                 data["reconnect_count"] += 1
             if agent_note:
                 data["latest_agent_note"] = agent_note
+            if kind == "agent_message":
+                # The latest note is already exposed independently. Preserve
+                # milestone capacity for commands and other activity.
+                self._seq += 1
+                return
             for identity, path in files:
                 data["seen_files"].add(identity)
                 recent = data["files_changed"]
@@ -314,10 +334,11 @@ class JobProgressTracker:
                         # Keep the safe start summary if a recovered oversized
                         # completion lacks a complete command field.
                         if summary.endswith(": shell command"):
-                            previous_command = previous["summary"].split(": ", 1)[1]
+                            previous_command = previous["summary"].removeprefix("run: ")
                             milestone["summary"] = summary.removesuffix("shell command") + previous_command
                             data["current_activity"] = milestone["summary"]
-                        previous.update(milestone)
+                        data["recent_milestones"].remove(previous)
+                        data["recent_milestones"].append(milestone)
                         break
                 else:
                     data["recent_milestones"].append(milestone)
@@ -390,13 +411,14 @@ class JobProgressTracker:
                 )
                 if event_type == "item.completed":
                     code = item.get("exit_code")
-                    status = f" (exit {code})" if type(code) is int and abs(code) <= 2147483647 else ""
-                    self._activity(role, "working", "command_completed", f"Command completed{status}: {name}", item_id=item_id)
+                    status = ("ok" if code == 0 else f"exit {code}") if type(code) is int and abs(code) <= 2147483647 else "done"
+                    self._activity(role, "working", "command_completed", f"{status}: {name}", item_id=item_id)
                 elif event_type in ("item.started", "item.updated"):
-                    self._activity(role, "running_command", "command_started", f"Running command: {name}", item_id=item_id)
+                    self._activity(role, "running_command", "command_started", f"run: {name}", item_id=item_id)
             elif item_type in ("agent_message", "assistant_message", "message") and event_type in ("item.started", "item.updated", "item.completed"):
                 note = _agent_note(item, self._workspace)
-                self._activity(role, "working", "agent_message", note or "Agent message received", agent_note=note)
+                self._activity(role, "working", "agent_message",
+                               "Status note updated" if note else "Agent message received", agent_note=note)
             elif item_type == "reasoning" and event_type in ("item.started", "item.updated", "item.completed"):
                 self._activity(role, "working", "reasoning", "Codex reasoning activity")
             elif item_type == "file_change" and event_type == "item.completed":
@@ -427,7 +449,7 @@ class JobProgressTracker:
                     "files_changed_count": len(data["seen_files"]),
                     "recent_milestones": [
                         {key: m[key] for key in ("elapsed_seconds", "kind", "summary")}
-                        for m in data["recent_milestones"]
+                        for m in list(data["recent_milestones"])[-4:]
                     ],
                     "duration_seconds": round((data["finished_at"] or now) - data["started_at"], 2),
                 }

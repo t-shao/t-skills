@@ -172,6 +172,10 @@ if mode in ("oversized_command", "oversized_command_no_code"):
             "aggregated_output": "SECRET_PAYLOAD" * 150000}
     if mode == "oversized_command":
         item["exit_code"] = 0
+    else:
+        # The command field itself exceeds the bounded JSONL head preview.
+        # The completion must inherit the safe, previously reported name.
+        item["command"] += " " + "X" * 3000
     emit("item.completed", item=item)
     gate()
     emit("item.completed", item={"type": "agent_message", "text": "fallback after command"})
@@ -231,12 +235,77 @@ class JobProgressTests(unittest.TestCase):
         note = self.role()["latest_agent_note"]
         self.assertTrue(note.startswith("Inspecting server/job_progress.py."))
         self.assertEqual(note.count("[REDACTED]"), 5)
-        self.assertEqual(self.role()["recent_milestones"][-1]["summary"], note)
+        self.assertEqual(self.role()["current_activity"], "Status note updated")
+        self.assertEqual(self.role()["recent_milestones"], [])
         self.assertNotIn("DEMO", json.dumps(self.role()))
         self.assertNotIn("PRIVATE_", json.dumps(self.role()))
         self.event("agent_message", text="Reviewing " + "x" * 300 + " secret=DEMO_SECRET")
-        self.assertEqual(len(self.role()["latest_agent_note"]), 160)
-        self.assertEqual(self.role()["current_activity"], self.role()["latest_agent_note"])
+        self.assertEqual(len(self.role()["latest_agent_note"]), 240)
+        self.assertEqual(self.role()["current_activity"], "Status note updated")
+
+    def test_agent_note_length_and_boundaries(self):
+        english = ("I have reviewed the progress tracker and confirmed that command events contain enough information to recover safe summaries. "
+                   "Next I will update the snapshot format and run the full regression suite to verify compatibility.")
+        chinese = "检查完成。" + "已核对命令事件与进度快照的对应关系，" * 10 + "即将运行回归测试。"
+        short_first = "Ready. " + "Reviewing diagnostics for all command events " * 4 + "Done."
+        words = "diagnostics " * 30
+        for note in (english, chinese):
+            self.assertGreater(len(note), 160)
+            self.assertLessEqual(len(note), 240)
+        for text, expected in (
+            (english, english),
+            (chinese, chinese),
+            (short_first + " " + "More work " * 30, short_first),
+            (chinese + "下一步" * 100, chinese),
+            ("x" * 239 + ". " + "Later " * 10, "x" * 239 + "."),
+            (words, ("diagnostics " * 20).rstrip() + "…"),
+            ("中" * 300, "中" * 239 + "…"),
+            ("x" * 300, "x" * 239 + "…"),
+            ("x" * 240, "x" * 240),
+        ):
+            with self.subTest(text=text[:30]):
+                self.event("agent_message", text=text)
+                self.assertEqual(self.role()["latest_agent_note"], expected)
+                self.assertLessEqual(len(expected), 240)
+
+    def test_agent_note_is_sanitized_before_truncation(self):
+        external = str(Path("/") / "Users" / "PRIVATE_NAME" / ("P" * 300) / "outside.py")
+        text = f"Reviewing token={'SECRET' * 80} and file://{external}. " + "Verified command handling. " * 5
+        self.event("agent_message", text=text + "\n```python\n" + "PRIVATE_CODE" * 50 + "\n```")
+        expected = "Reviewing token=[REDACTED] and outside.py. " + "Verified command handling. " * 5
+        self.assertEqual(self.role()["latest_agent_note"], expected.rstrip())
+
+    def test_agent_message_updates_heartbeat_without_consuming_milestones(self):
+        with patch("job_progress.time.monotonic", return_value=100):
+            tracker = JobProgressTracker(["executor"])
+            tracker.running("executor")
+            tracker.event("executor", {"type": "item.started", "item": {
+                "type": "command_execution", "command": "git status"}})
+        with patch("job_progress.time.monotonic", return_value=102):
+            before = tracker.snapshot()
+            for item_type, event_type in (("agent_message", "item.started"),
+                                          ("assistant_message", "item.updated"),
+                                          ("message", "item.completed")):
+                note = "Checking milestone order: " + item_type
+                tracker.event("executor", {"type": event_type, "item": {"type": item_type, "text": note}})
+                after = tracker.snapshot()
+                role = after["roles"]["executor"]
+                self.assertEqual(role["latest_agent_note"], note)
+                self.assertEqual(role["current_activity"], "Status note updated")
+                self.assertEqual(role["last_activity_seconds_ago"], 0)
+                self.assertEqual(role["recent_milestones"], before["roles"]["executor"]["recent_milestones"])
+                self.assertEqual(json.dumps(after).count(note), 1)
+                self.assertEqual(after["seq"], before["seq"] + 1)
+                before = after
+        with patch("job_progress.time.monotonic", return_value=104):
+            tracker.event("executor", {"type": "item.completed", "item": {"type": "message", "text": ""}})
+            after = tracker.snapshot()
+        role = after["roles"]["executor"]
+        self.assertEqual(role["latest_agent_note"], note)
+        self.assertEqual(role["current_activity"], "Agent message received")
+        self.assertEqual(role["last_activity_seconds_ago"], 0)
+        self.assertEqual(role["recent_milestones"], before["roles"]["executor"]["recent_milestones"])
+        self.assertEqual(after["seq"], before["seq"] + 1)
 
     def test_agent_note_paths_and_quoted_credentials(self):
         external = str(Path("/") / "Users" / "PRIVATE_NAME" / "PRIVATE_PARENT" / "outside.py")
@@ -320,33 +389,131 @@ class JobProgressTests(unittest.TestCase):
                 self.assertNotIn("DEMO", summary)
                 self.assertLessEqual(len(summary), 90)
 
-    def test_command_milestones_merge_by_id_and_keep_eight(self):
+    def test_command_milestones_merge_by_id_and_move_to_tail(self):
         with patch("job_progress.time.monotonic", return_value=100):
             tracker = JobProgressTracker(["executor"])
-        def event(event_type, **fields):
+        def event(event_type, item_id, **fields):
             tracker.event("executor", {"type": event_type, "item": {
-                "type": "command_execution", "id": "PRIVATE_ITEM_ID", **fields}})
+                "type": "command_execution", "id": item_id, **fields}})
         with patch("job_progress.time.monotonic", return_value=101):
-            event("item.started", command="git status --short")
-        tracker.event("executor", {"type": "turn.started"})
+            event("item.started", "PRIVATE_ITEM_ID_A", command="git status --short")
+        with patch("job_progress.time.monotonic", return_value=102):
+            event("item.started", "PRIVATE_ITEM_ID_B", command="pytest")
         with patch("job_progress.time.monotonic", return_value=104):
-            event("item.completed", exit_code=0)  # Recovered completion may have no command preview.
+            event("item.completed", "PRIVATE_ITEM_ID_A", exit_code=0)
         role = tracker.snapshot()["roles"]["executor"]
         self.assertEqual(role["commands_completed"], 1)
         self.assertEqual(len(role["recent_milestones"]), 2)
         self.assertEqual(role["recent_milestones"][0], {
+            "elapsed_seconds": 2, "kind": "command_started",
+            "summary": "run: pytest",
+        })
+        self.assertEqual(role["recent_milestones"][1], {
             "elapsed_seconds": 4, "kind": "command_completed",
-            "summary": "Command completed (exit 0): git status --short",
+            "summary": "ok: git status --short",
         })
         self.assertNotIn("PRIVATE_ITEM_ID", json.dumps(role))
-        for n in range(10):
+        with patch("job_progress.time.monotonic", return_value=105):
+            event("item.updated", "PRIVATE_ITEM_ID_B")  # Missing command in update.
+            role = tracker.snapshot()["roles"]["executor"]
+            self.assertEqual(role["current_activity"], "run: pytest")
+            self.assertEqual([m["elapsed_seconds"] for m in role["recent_milestones"]], [4, 5])
+            self.assertEqual(role["recent_milestones"][-1]["summary"], "run: pytest")
+
+    def test_command_completion_prefixes(self):
+        for code, prefix in ((0, "ok"), (2, "exit 2"), (-9, "exit -9"),
+                             (None, "done"), ("0", "done"), (False, "done")):
+            with self.subTest(code=code):
+                self.event("command_execution", command="pytest", exit_code=code)
+                self.assertEqual(self.role()["current_activity"], f"{prefix}: pytest")
+                self.assertEqual(self.role()["recent_milestones"][-1]["kind"], "command_completed")
+
+    def test_command_milestones_keep_eight_internally_export_four(self):
+        self.event("command_execution", "item.started", id="long", command="pytest --token DEMO_SECRET")
+        for n in range(7):
             self.event("command_execution", "item.started", id=f"cmd{n}", command="git status --short")
             self.event("command_execution", id=f"cmd{n}", command="git status --short", exit_code=n)
+        milestones = self.tracker._roles["executor"]["recent_milestones"]
+        self.assertEqual(milestones.maxlen, 8)
+        self.assertEqual(len(milestones), 8)
+        self.assertEqual(len(self.role()["recent_milestones"]), 4)
+        # A start no longer visible in the public snapshot is still matched.
+        self.event("command_execution", id="long")
         role = self.role()
-        self.assertEqual(role["commands_completed"], 10)
-        self.assertEqual(len(role["recent_milestones"]), 8)
-        self.assertEqual(role["recent_milestones"][0]["summary"], "Command completed (exit 2): git status --short")
+        self.assertEqual(len(milestones), 8)
+        self.assertEqual(role["recent_milestones"][-1]["summary"], "done: pytest --token=[REDACTED]")
+        self.assertEqual(role["current_activity"], "done: pytest --token=[REDACTED]")
+        self.assertEqual(role["commands_completed"], 8)
+        self.assertNotIn("DEMO_SECRET", json.dumps(role))
+        for n in range(10):
+            self.event("command_execution", id=f"new{n}", command="git status --short", exit_code=n)
+        role = self.role()
+        self.assertEqual(role["commands_completed"], 18)
+        self.assertEqual(len(role["recent_milestones"]), 4)
+        self.assertEqual(role["recent_milestones"][0]["summary"], "exit 6: git status --short")
         self.assertTrue(all(m["kind"] == "command_completed" for m in role["recent_milestones"]))
+
+    def test_running_snapshot_compact_stateless_and_bounded(self):
+        import mcp_server
+
+        note = ("I have reviewed the progress tracker and confirmed that command events contain enough information to recover safe summaries. "
+                "Next I will update the snapshot format and run the full regression suite to verify compatibility.")
+        commands = (
+            "git status --short", "rg -n progress server", "cat server/job_progress.py",
+            "git diff --stat", "python3 -B -m unittest discover -s server/tests",
+            "git diff --check", "git status --short",
+        )
+        for roles, tool, limit in (
+            (("executor",), "codex_execute", 1300),
+            (("critic", "pragmatist"), "codex_council_discuss", 2300),
+        ):
+            with self.subTest(tool=tool):
+                with patch("job_progress.time.monotonic", return_value=100):
+                    tracker = JobProgressTracker(roles, workspace_dir="/workspace/project")
+                    job = mcp_server._Job("job-12345678", tool, "/workspace/project", 100, tracker)
+                for role in roles:
+                    tracker.running(role)
+                    for i, command in enumerate(commands, 1):
+                        with patch("job_progress.time.monotonic", return_value=100 + i):
+                            item = {"type": "command_execution", "id": str(i), "command": command}
+                            tracker.event(role, {"type": "item.started", "item": item})
+                            tracker.event(role, {"type": "item.completed", "item": {**item, "exit_code": 0}})
+                    with patch("job_progress.time.monotonic", return_value=108):
+                        tracker.event(role, {"type": "item.completed", "item": {
+                            "type": "agent_message", "text": note}})
+                        tracker.output(role)
+                with patch.dict(mcp_server._JOBS, {job.job_id: job}):
+                    payloads = []
+                    for now in (109, 110):
+                        with patch("job_progress.time.monotonic", return_value=now):
+                            result = mcp_server.dispatch_tool("codex_job_status", {
+                                "job_id": job.job_id, "wait_seconds": 0})
+                        self.assertFalse(result["isError"])
+                        raw = result["content"][0]["text"]
+                        payload = json.loads(raw)
+                        self.assertEqual(raw, json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+                        self.assertNotIn("\n", raw)
+                        self.assertLess(len(raw), limit)
+                        self.assertEqual(payload["status"], "running")
+                        self.assertEqual(payload["job_id"], job.job_id)
+                        self.assertEqual(payload["message"], "Running in background. Briefly update the user in their primary language, then call codex_job_status.")
+                        for role in roles:
+                            snapshot = payload["progress"]["roles"][role]
+                            self.assertEqual(snapshot["latest_agent_note"], note)
+                            self.assertEqual(snapshot["current_activity"], "Status note updated")
+                            self.assertEqual(snapshot["commands_completed"], 7)
+                            self.assertEqual(len(snapshot["recent_milestones"]), 4)
+                        payloads.append(payload)
+                    self.assertEqual(payloads[0]["progress"]["seq"], payloads[1]["progress"]["seq"])
+                    for role in roles:
+                        first, second = (p["progress"]["roles"][role] for p in payloads)
+                        self.assertEqual(first["recent_milestones"], second["recent_milestones"])
+                        self.assertEqual(first["last_activity_seconds_ago"] + 1, second["last_activity_seconds_ago"])
+                    job.result = {"ok": True, "response": note}
+                    job.done_event.set()
+                    final = mcp_server.dispatch_tool("codex_job_status", {"job_id": job.job_id, "wait_seconds": 0})
+                    raw = final["content"][0]["text"]
+                    self.assertEqual(raw, json.dumps(json.loads(raw), ensure_ascii=False, indent=2))
 
 
 class ConfigLoaderTests(unittest.TestCase):
@@ -1332,7 +1499,7 @@ class MockCodexAndMcpTests(unittest.TestCase):
             self.assertTrue(start_payload["ok"])
             job_id = start_payload["job_id"]
             self.assertTrue(job_id.startswith("job-"))
-            self.assertIn("Call codex_job_status", start_payload["message"])
+            self.assertIn("call codex_job_status", start_payload["message"])
 
             # 2) Poll with codex_job_status(wait_seconds=5) and receive final completed result
             poll_resp = rpc(
@@ -1483,7 +1650,7 @@ class MockCodexAndMcpTests(unittest.TestCase):
             self.assertGreaterEqual(progress["seq"], started["progress"]["seq"])
             self.assertGreater(progress["seq"], 0)
             self.assertEqual(role["state"], "running")
-            self.assertEqual(role["current_activity"], "Running command: pytest --token=[REDACTED]")
+            self.assertEqual(role["current_activity"], "run: pytest --token=[REDACTED]")
             self.assertEqual(role["latest_agent_note"], "Checking tests. token=[REDACTED]")
             self.assertEqual(role["files_changed"], [str(Path("server") / "test.py")])
             self.assertEqual(role["files_changed_count"], 1)
@@ -1536,7 +1703,7 @@ class MockCodexAndMcpTests(unittest.TestCase):
         role = progress["roles"]["executor"]
         self.assertEqual(role["state"], "completed")
         self.assertEqual(role["commands_completed"], 1)
-        self.assertLessEqual(len(role["recent_milestones"]), 8)
+        self.assertLessEqual(len(role["recent_milestones"]), 4)
         self.assertLess(len(json.dumps(progress)), 2000)
         self.assertEqual(role["latest_agent_note"], "fallback result")
         for private in ("private stderr", "private stdout", "private patch"):
@@ -1598,12 +1765,12 @@ class MockCodexAndMcpTests(unittest.TestCase):
                     "aggregated_output": "DEMO_OUTPUT",
                 }})
                 serialized.append(json.dumps(tracker.snapshot()))
-        self.assertIn("Running command: pytest", serialized[0])
-        self.assertIn("Running command: curl", serialized[2])
+        self.assertIn("run: pytest", serialized[0])
+        self.assertIn("run: curl", serialized[2])
         tracker.event("executor", {"type": "item.started", "item": {
             "type": "command_execution", "command": "/bin/zsh -lc 'pytest'",
         }})
-        self.assertEqual(tracker.snapshot()["roles"]["executor"]["current_activity"], "Running command: pytest")
+        self.assertEqual(tracker.snapshot()["roles"]["executor"]["current_activity"], "run: pytest")
         for snapshot in serialized:
             for secret in ("DEMO_PRIVATE_VALUE", "DEMO_BEARER_VALUE", "DEMO_UNKNOWN_EXECUTABLE",
                            "DEMO_PASSWORD", "DEMO_OUTPUT", "Authorization", "L" * 80):
@@ -1611,8 +1778,8 @@ class MockCodexAndMcpTests(unittest.TestCase):
         snapshot = tracker.snapshot()
         role = snapshot["roles"]["executor"]
         self.assertEqual(role["commands_completed"], 12)
-        self.assertEqual(len(role["recent_milestones"]), 8)
-        self.assertTrue(all(len(m["summary"]) <= 126 for m in role["recent_milestones"]))
+        self.assertEqual(len(role["recent_milestones"]), 4)
+        self.assertTrue(all(len(m["summary"]) <= 108 for m in role["recent_milestones"]))
         role["recent_milestones"][0]["summary"] = "altered"
         self.assertNotIn("altered", json.dumps(tracker.snapshot()))
 
@@ -1711,8 +1878,8 @@ class MockCodexAndMcpTests(unittest.TestCase):
                     self.assertEqual(result["response"], expected)
 
     def test_oversized_command_completion_updates_live_progress(self):
-        for mode, summary in (("oversized_command", "Command completed (exit 0): pytest --token=[REDACTED]"),
-                              ("oversized_command_no_code", "Command completed: pytest --token=[REDACTED]")):
+        for mode, summary in (("oversized_command", "ok: pytest --token=[REDACTED]"),
+                              ("oversized_command_no_code", "done: pytest --token=[REDACTED]")):
             with self.subTest(mode=mode):
                 (self.root / "gate").unlink(missing_ok=True)
                 with self._stream_mcp(mode) as call:

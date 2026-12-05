@@ -318,12 +318,13 @@ def _error_response(req_id: Any, code: int, message: str) -> Dict[str, Any]:
     }
 
 
-def _tool_result(data: Dict[str, Any], is_error: bool = False) -> Dict[str, Any]:
+def _tool_result(data: Dict[str, Any], is_error: bool = False, compact: bool = False) -> Dict[str, Any]:
     return {
         "content": [
             {
                 "type": "text",
-                "text": json.dumps(data, ensure_ascii=False, indent=2),
+                "text": (json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+                         if compact else json.dumps(data, ensure_ascii=False, indent=2)),
             }
         ],
         "isError": is_error,
@@ -371,13 +372,10 @@ def _format_job_response(job: _Job) -> Dict[str, Any]:
                 "workspace_dir": job.workspace_dir,
                 "elapsed_seconds": elapsed,
                 "progress": job.progress.snapshot(),
-                "message": (
-                    "Codex is still running in the background; this call returned early to avoid the MCP timeout. "
-                    "First give the user a 1–2 sentence update in their primary language using the latest progress snapshot. "
-                    f'Call codex_job_status(job_id="{job.job_id}") to continue waiting for the final result.'
-                ),
+                "message": "Running in background. Briefly update the user in their primary language, then call codex_job_status.",
             },
             is_error=False,
+            compact=True,
         )
 
     payload = dict(job.result or {"ok": False, "error": "Background job completed without a result."})
