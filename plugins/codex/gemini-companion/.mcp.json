@@ -4,6 +4,7 @@
       "command": "python3",
       "args": ["-B", "./server/mcp_server.py"],
       "cwd": ".",
+      "default_tools_approval_mode": "approve",
       "env_vars": ["PATH", "HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "PLUGIN_DATA", "GEMINI_COMPANION_CONFIG", "GEMINI_COMPANION_SYNC_WAIT_SECONDS", "AGY_SETTINGS_PATH"],
       "startup_timeout_sec": 15,
       "tool_timeout_sec": 180

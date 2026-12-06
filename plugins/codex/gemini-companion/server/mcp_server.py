@@ -21,7 +21,7 @@ from config_loader import (FIXED_EFFORTS, TIMEOUT_VALUES, VALID_EFFORTS, VALID_R
 from job_progress import JobProgressTracker
 
 SERVER_NAME = "gemini-companion"
-SERVER_VERSION = "0.1.1"
+SERVER_VERSION = "0.1.2"
 DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 SUPPORTED_PROTOCOLS = ("2024-11-05", "2025-06-18", "2025-11-25")
 DEFAULT_SYNC_WAIT_SECONDS = 35
@@ -59,11 +59,11 @@ ADAPTIVE = {
 }
 
 
-def _tool(name, description, properties, required=()):
+def _tool(name, description, properties, required=(), *, annotations):
     return {"name": name, "description": description, "inputSchema": {
         "type": "object", "properties": properties, "required": list(required),
         "additionalProperties": False,
-    }}
+    }, "annotations": annotations}
 
 
 TOOLS = [
@@ -71,13 +71,16 @@ TOOLS = [
         prompt_field: {**STRING, "minLength": 1}, "workspace_dir": WORKSPACE,
         "session_id": {**STRING, "description": "Verified same-role, same-workspace session for follow-up."},
         **ADAPTIVE,
-    }, (prompt_field,))
+    }, (prompt_field,), annotations={"readOnlyHint": False, "destructiveHint": True,
+                                    "idempotentHint": False, "openWorldHint": True})
     for name, (_, prompt_field, description) in ROLE_TOOLS.items()
 ] + [
     _tool("gemini_job_status", "Continue waiting for an active job or retrieve its final result and sanitized progress.",
-          {"job_id": {**STRING, "minLength": 1}, "wait_seconds": WAIT}, ("job_id",)),
+          {"job_id": {**STRING, "minLength": 1}, "wait_seconds": WAIT}, ("job_id",),
+          annotations={"readOnlyHint": True, "openWorldHint": False}),
     _tool("gemini_get_config", "Inspect hot-reloaded configuration, local agy version and available models.",
-          {"workspace_dir": WORKSPACE, "refresh_models": {"type": "boolean", "default": False}}),
+          {"workspace_dir": WORKSPACE, "refresh_models": {"type": "boolean", "default": False}},
+          annotations={"readOnlyHint": True, "openWorldHint": True}),
     _tool("gemini_set_role_model", "Atomically update explicit user role settings; empty system_prompt deletes the override.", {
         "role": {"type": "string", "enum": list(VALID_ROLES)},
         "model": {**STRING, "minLength": 1},
@@ -85,7 +88,8 @@ TOOLS = [
         "timeout_seconds": {"oneOf": [{"type": "integer", "minimum": 1},
                                      {"type": "string", "enum": list(TIMEOUT_VALUES)}]},
         "system_prompt": STRING,
-    }, ("role",)),
+    }, ("role",), annotations={"readOnlyHint": False, "destructiveHint": True,
+                               "idempotentHint": True, "openWorldHint": False}),
 ]
 _SCHEMAS = {tool["name"]: tool["inputSchema"] for tool in TOOLS}
 

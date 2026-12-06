@@ -1,6 +1,6 @@
 {
   "name": "gemini-companion",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Collaborate with local Gemini for clear technical communication, documentation drafts, and independent read-only review.",
   "author": {"name": "Tong Shao"},
   "homepage": "https://github.com/t-shao/t-skills/tree/main/plugins/codex/gemini-companion",

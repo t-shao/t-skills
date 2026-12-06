@@ -2,9 +2,38 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**v0.1.1** — 由 Codex 主导、通过本机 Antigravity CLI 调用 Gemini 的协作插件。
+**v0.1.2** — 由 Codex 主导、通过本机 Antigravity CLI 调用 Gemini 的协作插件。
 Codex 负责技术判断、代码实现及实际验证，Gemini 协助技术沟通、文档起草和独立审查。
 MCP 桥接服务仅使用 Python 标准库，完全独立，不安装 Hooks。
+
+## 审批与数据披露风险（Approval & Data Disclosure Risk）
+
+**重要：** 插件的 `.mcp.json` 默认设置 `default_tools_approval_mode: "approve"`，
+使 Codex 在 `approvals_reviewer = "auto_review"` 下自动协作时不必逐次审批。
+
+由于工具调用已预先批准，Codex 可以通过本机 `agy` 自动向 Google Gemini 发送
+与任务相关的仓库上下文、diff 或工作区路径，无需逐次确认；`gemini_set_role_model`
+也可以更新本地用户配置文件。Gemini Agent 的只读权限并不阻止数据披露。
+**仅在允许向 Gemini 发送非机密上下文的环境或仓库中启用此插件。**
+切勿发送凭据、私钥或与任务无关的敏感文件。
+
+如需收紧审批，请在 `~/.codex/config.toml` 中添加插件级覆盖配置：
+
+```toml
+[plugins."gemini-companion@t-skills".mcp_servers.gemini-bridge]
+default_tools_approval_mode = "auto" # or "prompt"
+```
+
+也可以仅对配置写入要求确认：
+
+```toml
+[plugins."gemini-companion@t-skills".mcp_servers.gemini-bridge.tools.gemini_set_role_model]
+approval_mode = "prompt"
+```
+
+同时使用 `default_tools_approval_mode = "auto"` 与
+`approvals_reviewer = "auto_review"` 时，用户可在仓库的 `AGENTS.md` 中明确限定
+允许向 Gemini 披露的非机密上下文范围。
 
 ## 角色分工
 
@@ -195,6 +224,9 @@ Antigravity 拒绝优先级强制 Agent 工具只读并防止 Agent MCP 循环�
 - **发现工作区 Hooks：** 检查并移除 Hooks，或省略 `workspace_dir` 并提供相关片段；
   仅在审查后通过可信用户配置启用。
 - **工作区配置非法：** 修正报错字段，项目配置不可变更权限或可执行文件。
+- **审批被拒绝：** Codex 仅报告一次被拦截的调用，不循环重试。可参照上文「审批与数据披露风险」
+  调整插件级审批配置或添加仓库范围的披露授权。尽可能在本地继续工作；若未获得用户明确要求的
+  Gemini 独立审查结果，必须标明审查未完成。
 - **Gemini 不可用：** Codex 说明原因并可直接继续；若用户明确要求独立审查，
   未获得 Gemini 结果时必须标明审查未完成。
 

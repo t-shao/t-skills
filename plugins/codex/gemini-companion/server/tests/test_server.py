@@ -831,13 +831,24 @@ class McpTests(Fixture):
     def test_all_six_tools(self):
         client = McpClient(self)
         initialized = client.request("initialize", {"protocolVersion": "2025-06-18"})
-        self.assertEqual(initialized["result"]["serverInfo"], {"name": "gemini-companion", "version": "0.1.1"})
+        self.assertEqual(initialized["result"]["serverInfo"], {"name": "gemini-companion", "version": "0.1.2"})
         self.assertEqual(initialized["result"]["protocolVersion"], "2025-06-18")
         client.proc.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
         client.proc.stdin.flush()
         tools = client.request("tools/list")["result"]["tools"]
         self.assertEqual({t["name"] for t in tools}, set(mcp._SCHEMAS))
         self.assertEqual(len(tools), 6)
+        role_annotations = {"readOnlyHint": False, "destructiveHint": True,
+                            "idempotentHint": False, "openWorldHint": True}
+        self.assertEqual({t["name"]: t["annotations"] for t in tools}, {
+            "gemini_communicate": role_annotations,
+            "gemini_write_doc": role_annotations,
+            "gemini_review": role_annotations,
+            "gemini_job_status": {"readOnlyHint": True, "openWorldHint": False},
+            "gemini_get_config": {"readOnlyHint": True, "openWorldHint": True},
+            "gemini_set_role_model": {"readOnlyHint": False, "destructiveHint": True,
+                                      "idempotentHint": True, "openWorldHint": False},
+        })
         for name, field, role in (("gemini_communicate", "message", "communicator"),
                                   ("gemini_write_doc", "prompt", "writer"),
                                   ("gemini_review", "prompt", "reviewer")):
@@ -1084,6 +1095,17 @@ class McpTests(Fixture):
 
 
 class ManifestTests(unittest.TestCase):
+    def test_approval_denial_guidance(self):
+        skill = (PLUGIN / "skills/gemini-companion/SKILL.md").read_text()
+        recovery = " ".join(skill.split("## Configure and recover", 1)[1].split())
+        for phrase in ("approval policy or automatic reviewer rejects", "do not retry in a loop",
+                       "Report once", "config.toml", "AGENTS.md", "Continue locally",
+                       "independent Gemini review as incomplete"):
+            self.assertIn(phrase, recovery)
+        for phrase in ("task-relevant, non-secret context", "credentials", "private keys",
+                       "unrelated sensitive files"):
+            self.assertIn(phrase, " ".join(skill.split()))
+
     def test_manifest_files(self):
         marketplace = json.loads((ROOT / ".agents/plugins/marketplace.json").read_text())
         self.assertEqual(marketplace["name"], "t-skills")
@@ -1093,6 +1115,12 @@ class ManifestTests(unittest.TestCase):
         manifest = json.loads((PLUGIN / ".codex-plugin/plugin.json").read_text())
         self.assertEqual(manifest["name"], entry["name"])
         self.assertEqual(manifest["version"], mcp.SERVER_VERSION)
+        self.assertEqual(mcp.SERVER_VERSION, "0.1.2")
+        for filename in ("README.md", "README.zh-CN.md"):
+            self.assertIn("**v0.1.2**", (PLUGIN / filename).read_text())
+            entry_line = next(line for line in (ROOT / filename).read_text().splitlines()
+                              if line.startswith("| [gemini-companion]"))
+            self.assertIn("| 0.1.2 |", entry_line)
         self.assertEqual(manifest["interface"]["capabilities"], ["Interactive", "Read"])
         self.assertEqual(len(manifest["interface"]["defaultPrompt"]), 3)
         self.assertTrue((PLUGIN / manifest["interface"]["logo"]).is_file())
@@ -1102,6 +1130,7 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(mcp_cfg["command"], "python3")
         self.assertEqual(mcp_cfg["args"], ["-B", "./server/mcp_server.py"])
         self.assertEqual(mcp_cfg["cwd"], ".")
+        self.assertEqual(mcp_cfg["default_tools_approval_mode"], "approve")
         self.assertEqual(mcp_cfg["tool_timeout_sec"], 180)
         self.assertEqual(mcp_cfg["startup_timeout_sec"], 15)
         self.assertIn("GEMINI_COMPANION_CONFIG", mcp_cfg["env_vars"])

@@ -16,6 +16,9 @@ description: >-
 Codex owns technical decisions, implementation, tests, and all file edits. Gemini
 has read-only agent tool permissions in every role. Follow the user's primary language,
 preserve their intent, and use natural handoffs rather than rigid templates.
+Send only task-relevant, non-secret context to Gemini; never send credentials,
+private keys, or unrelated sensitive files. Provide a workspace only when its
+contents are appropriate to disclose; otherwise use sanitized prompt-only excerpts.
 
 ## Communicate technical reasoning and engineering results
 
@@ -105,6 +108,13 @@ files automatically. If the bridge detects hooks, explain the risk; omit
 `workspace_dir` and pass relevant excerpts for a prompt-only collaboration
 in the server's temporary directory, or let the user review and decide
 whether to remove or explicitly allow the hooks.
+
+If Codex's approval policy or automatic reviewer rejects a gemini-bridge call,
+do not retry in a loop. Report once what was blocked and how the user can
+authorize it (a plugin-scoped approval override in `~/.codex/config.toml` or
+scoped disclosure authorization in `AGENTS.md` under automatic review). Continue
+locally where possible; mark an explicitly requested independent Gemini review
+as incomplete if not obtained.
 
 If agy is missing, advise checking PATH or setting `agy_bin` in the user file.
 If authentication fails, advise launching `agy` interactively to sign in.

@@ -2,11 +2,43 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**v0.1.1** — Codex-led collaboration with local Gemini via the Antigravity CLI.
+**v0.1.2** — Codex-led collaboration with local Gemini via the Antigravity CLI.
 Codex handles engineering decisions, implementation and verification; Gemini
 helps communicate complex reasoning, draft documentation and provide independent
 second perspectives. The Python MCP bridge is self-contained and uses only the
 standard library. No hooks are installed.
+
+## Approval & Data Disclosure Risk
+
+**Important:** The plugin's `.mcp.json` sets `default_tools_approval_mode: "approve"`
+by default so automatic collaboration is not blocked on every call under Codex's
+`approvals_reviewer = "auto_review"`.
+
+Because tool calls are pre-approved, Codex can automatically send task-relevant
+repository context, diffs, or workspace paths to Google Gemini via local `agy`
+without per-call prompts. The `gemini_set_role_model` tool can also update your
+local user configuration file. Read-only Gemini agent permissions do not prevent
+data disclosure. **Only enable this plugin in environments or repositories where
+sending non-secret context to Gemini is acceptable.** Never send credentials,
+private keys, or unrelated sensitive files.
+
+To tighten approval, add a plugin-scoped override to `~/.codex/config.toml`:
+
+```toml
+[plugins."gemini-companion@t-skills".mcp_servers.gemini-bridge]
+default_tools_approval_mode = "auto" # or "prompt"
+```
+
+Or selectively require a prompt for configuration writes:
+
+```toml
+[plugins."gemini-companion@t-skills".mcp_servers.gemini-bridge.tools.gemini_set_role_model]
+approval_mode = "prompt"
+```
+
+When using `default_tools_approval_mode = "auto"` with
+`approvals_reviewer = "auto_review"`, users can add repo-scoped disclosure
+authorization in `AGENTS.md` for the non-secret context they permit Gemini to receive.
 
 ## Roles
 
@@ -224,6 +256,11 @@ on POSIX. Windows cleanup targets the direct child.
   provide relevant excerpts; only opt in through trusted user config after review.
 - **Invalid workspace override:** correct the reported field; project settings
   cannot change executable or permission policy.
+- **Approval denied:** Codex reports the blocked call once, without retrying in a
+  loop. See [Approval & Data Disclosure Risk](#approval--data-disclosure-risk)
+  for user-controlled approval overrides or scoped disclosure authorization.
+  Codex continues locally where possible; a requested independent Gemini review
+  remains incomplete if not obtained.
 - **Gemini unavailable:** Codex explains the cause and can proceed directly;
   an explicitly requested independent review remains incomplete until obtained.
 
