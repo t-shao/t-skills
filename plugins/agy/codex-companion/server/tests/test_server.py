@@ -881,6 +881,17 @@ config_loader.update_role_config(role, model=role + "-model", config_path=path)
 
 
 class CommandBuilderTests(unittest.TestCase):
+    def test_default_council_prompts_keep_complementary_burdens_of_proof(self) -> None:
+        topic = "Review this design"
+        critic = codex_runner._build_role_prompt("critic", topic, {}, is_resume=False)
+        pragmatist = codex_runner._build_role_prompt("pragmatist", topic, {}, is_resume=False)
+        self.assertIn("concrete evidence and failure scenarios", critic)
+        self.assertIn("confirmed requirements would break under a simpler approach", critic)
+        self.assertIn("simplest viable baseline using existing capabilities", pragmatist)
+        self.assertIn("confirmed initial-scope goal or acceptance path would actually fail", pragmatist)
+        for role in ("critic", "pragmatist"):
+            self.assertEqual(codex_runner._build_role_prompt(role, topic, {}, is_resume=True), topic)
+
     def test_exec_command_omits_model_when_default_and_skips_git_check(self) -> None:
         cmd = build_exec_command(
             codex_bin="/bin/codex",
@@ -1327,6 +1338,11 @@ class MockCodexAndMcpTests(unittest.TestCase):
         self.assertEqual(by_id[2]["result"], {})
 
         tool_names = [t["name"] for t in by_id[3]["result"]["tools"]]
+        council_tool = next(t for t in by_id[3]["result"]["tools"] if t["name"] == "codex_council_discuss")
+        topic_description = council_tool["inputSchema"]["properties"]["topic_prompt"]["description"]
+        for distinction in ("user-confirmed goals/outcomes", "proposed implementation options/inferences",
+                            "open initial-scope questions"):
+            self.assertIn(distinction, topic_description)
         verify_tool = next(t for t in by_id[3]["result"]["tools"] if t["name"] == "codex_verify")
         self.assertIn("custom prompts are not applied", verify_tool["description"])
         self.assertIn("custom prompts are not applied",

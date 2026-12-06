@@ -6,7 +6,9 @@ When the codex-companion MCP tools are available, combine Gemini's strengths in 
    - Handle concept explanations, plan summaries, meeting/progress reports, documentation, quick code reading, and tiny single-location wording or one-line changes directly. Do not invoke Codex unnecessarily.
 2. **Design discussion, architecture decisions, and complex analysis → two Codex perspectives**
    - For non-trivial designs, technology choices, refactoring plans, or difficult bug diagnosis, load the codex-companion skill and call `codex_council_discuss` to run Critic (identify gaps) and Pragmatist (keep the direction focused) in parallel.
-   - Converge within one or two rounds. Gemini synthesizes insights, disagreements, and recommendations and aligns with the user before proceeding.
+   - Before a reply first introduces or materially alters core contracts, component responsibilities, or persistence boundaries and asks the user to choose among design options, Gemini must consult `codex_council_discuss`, even for product-framed requests.
+   - If the user requests full-process council participation, consult the council at each subsequent substantive design decision point; handle pure clarification directly.
+   - Converge within one or two rounds per pending design decision/topic, not per planning session. Gemini synthesizes insights, disagreements, and recommendations and aligns with the user before proceeding.
 3. **Implementation → prefer Codex execution with self-checks**
    - After plan confirmation, or for clear multi-file implementation, scripting, and engineering debugging, give `codex_execute` a natural, high-signal handoff and ask it to complete appropriate self-checks.
 4. **Tiered verification**

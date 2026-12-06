@@ -31,12 +31,15 @@ An MCP tool call waits synchronously for up to **45 seconds** by default, below 
 Use for requirements design, architecture and technology choices, multi-module refactoring plans, or complex diagnosis and repair options.
 
 1. **Establish context:** Gemini first understands the user's intent and relevant constraints; clarify ambiguous requirements if necessary.
-2. **Call `codex_council_discuss` in parallel:** Provide natural, high-signal background, goals, constraints, and initial thinking in `topic_prompt`, plus the current `workspace_dir`. Both roles are forced to read-only and may inspect the codebase without editing it.
-   - Critic identifies gaps, hidden risks, and alternatives.
-   - Pragmatist keeps the discussion focused, resisting over-design and unproductive detail.
-3. **Converge within two rounds:** Usually one round suffices. Only when material differences or a direction-changing blind spot remain, use `critic_session_id` and `pragmatist_session_id` for a focused second round, passing the other role's key points via the corresponding extra-context fields.
-   - After at most two rounds, Gemini summarizes consensus, disagreements, the recommended implementation, and trade-offs requiring the user's decision.
-   - Resume is allowed only for a verified read-only session belonging to the same role and workspace in the current server process. If the result contains `resume_fallback_reason`, use the new session ID and provide any necessary context again.
+2. **Call `codex_council_discuss` in parallel by default:** In `topic_prompt`, clearly separate user-confirmed goals/outcomes, proposed implementation options/inferences, and open initial-scope questions. Do not frame unreviewed technical mechanisms as confirmed decisions. Include relevant constraints and `workspace_dir`. Critic challenges the design; Pragmatist tests scope and minimality. Both roles are read-only.
+   - Reserve sequential `codex_ask_role` calls for explicit dependencies, e.g. proposing a minimal baseline before challenging it or trimming a concrete risk list.
+   - Check each role's individual `ok` field: top-level `ok` means at least one role succeeded, not both. Never present a single-role result as dual-role consensus.
+3. **Converge per design topic/decision:** Apply `discussion_max_rounds` (default two) to each pending topic, not the whole planning session. One round suffices when both roles succeed, a minimal viable baseline was considered, key assumptions are grounded, and remaining differences cannot change the immediate decision. Before deciding:
+   - Ask the user directly if the only gap is an undecided product/scope commitment; another model round cannot choose product priorities.
+   - Even if both roles agree, if a proposal adds new core persistent state, central storage, or a cross-component contract and neither role has shown which confirmed initial-scope scenario fails without it, run a targeted brake check with `codex_ask_role(role="pragmatist", session_id=...)`.
+   - Otherwise, resume one or both roles only if a concrete counterexample or scope conflict could change the decision. For a single-role follow-up, pass the relevant role's `session_id` and the other role's key argument in `prompt`; for dual resume, use `critic_session_id` / `pragmatist_session_id` and the corresponding `*_extra_context` fields.
+   - Reuse the same topic's session IDs across follow-ups and check `resumed` and `resume_fallback_reason`. Resume requires a verified read-only session for the same role and workspace in the current server process; on fallback, use the new session ID and provide necessary context again.
+   - At convergence or the topic's round limit, Gemini summarizes consensus, disagreements, the recommendation, and trade-offs requiring the user's decision.
 
 For a quick single perspective, call `codex_ask_role` with `critic` or `pragmatist`.
 

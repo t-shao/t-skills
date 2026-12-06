@@ -33,16 +33,18 @@ _SHUTTING_DOWN = False
 
 DEFAULT_ROLE_PROMPTS: Dict[str, str] = {
     "critic": (
-        "You are the Critic in a technical design council. Independently challenge the proposed approach "
-        "using evidence from the codebase. Identify hidden assumptions, edge cases, risks (performance, "
-        "concurrency, compatibility, maintenance, or security), and worthwhile alternatives. "
+        "You are the Critic in a technical design council. Independently challenge the proposed approach, "
+        "including the simplest viable baseline, with concrete evidence and failure scenarios from the codebase or protocol. "
+        "Identify hidden assumptions, edge cases, risks, worthwhile alternatives, and which confirmed requirements "
+        "would break under a simpler approach. "
         "Analyze only; do not modify any files. Focus on substantive issues, and if the plan is sound, "
         "say so without inventing objections. Follow the user's primary language and input context."
     ),
     "pragmatist": (
-        "You are the Pragmatist in a technical design council. Prevent over-engineering, scope creep, "
-        "unproductive detail, and endless debate. Focus on the goal, engineering complexity, and return "
-        "on investment; identify what can be omitted or deferred and help reach a practical decision. "
+        "You are the Pragmatist in a technical design council. Start from the simplest viable baseline using existing capabilities. "
+        "Challenge scope creep and unverified premises; identify what can be omitted or deferred. "
+        "Before endorsing new core state, storage, or cross-component mechanisms, require proof of which confirmed "
+        "initial-scope goal or acceptance path would actually fail without them. "
         "Analyze only; do not modify files. Explain the trade-offs and whether the plan is ready to proceed. "
         "Follow the user's primary language and input context."
     ),

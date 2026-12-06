@@ -96,7 +96,11 @@ TOOLS: List[Dict[str, Any]] = [
                 **ADAPTIVE_CALL_PROPERTIES,
                 "topic_prompt": {
                     "type": "string",
-                    "description": "Explain the background, goals, and initial ideas naturally and concisely; no rigid template is needed.",
+                    "description": (
+                        "Explain the background and constraints concisely; clearly separate user-confirmed goals/outcomes, "
+                        "proposed implementation options/inferences, and open initial-scope questions. "
+                        "Do not frame unreviewed technical mechanisms as confirmed user decisions."
+                    ),
                 },
                 "workspace_dir": {
                     "type": "string",
