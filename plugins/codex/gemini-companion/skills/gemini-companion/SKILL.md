@@ -1,12 +1,12 @@
 ---
 name: gemini-companion
 description: >-
-  Use gemini_communicate first whenever a reply needs to clearly explain complex
-  engineering facts, system status/architecture, or technical trade-offs in the
-  user's language. Invoke directly for requests to explain technical material
-  more intuitively or in plain language, even without an explicit plugin mention;
-  reuse a verified session_id or start fresh with the prior answer and context.
-  Skip trivial status checks, one-line answers and acknowledgements. Also use the
+  Use gemini_communicate before any final reply that explains technical facts,
+  causes, impacts, or trade-offs, even a two-sentence follow-up, without an
+  explicit plugin mention. Codex verifies the facts; Gemini writes the final
+  user-facing answer, which Codex fact-checks and delivers unchanged.
+  Pure acknowledgements and execution receipts with no explanation may be sent
+  directly; honor explicit requests for Codex to answer directly. Also use the
   gemini-bridge MCP tools for documentation drafts, independent read-only reviews,
   and explicitly requested Gemini work or configuration.
 ---
@@ -22,31 +22,61 @@ contents are appropriate to disclose; otherwise use sanitized prompt-only excerp
 
 ## Communicate technical reasoning and engineering results
 
-Whenever a reply needs to clearly explain complex engineering facts, system
-status/architecture, or technical trade-offs, use `gemini_communicate` first.
-Skip trivial status checks, one-line answers, and routine acknowledgements.
+**Codex establishes the facts; Gemini explains them to the user.** Decide by
+content, not length or complexity. Before any final reply that explains technical
+facts, causes, impacts, or trade-offs, use `gemini_communicate`, even for a
+two-sentence follow-up and without an explicit plugin mention. Pure
+acknowledgements and execution receipts with no explanation may be sent directly.
+An explicit request for Codex to answer directly takes precedence.
 
-First establish the technical facts yourself. Pass the user's goal/question,
-your full natural context, reasoning, alternatives, constraints, and observed
-evidence in the free-form `message`. Include the absolute `workspace_dir` when
-repository inspection will improve accuracy. Do not compress away important qualifications.
+For example, "工单里的原因分析合理吗？" requires technical judgment and an
+explanation, so invoke Gemini; "评论已发布并回读" is a pure execution receipt
+and can be delivered directly. Requests to explain more intuitively or in plain
+language ("讲得更直观", "用人话解释") also require the communicator.
 
-Whenever the user asks to explain technical material more intuitively or in
-plain language (e.g. "讲得更直观", "用人话解释"), invoke `gemini_communicate`
-directly without an explicit plugin mention. Reuse the verified `session_id`
+### Handoff: ask Gemini to write the answer, not review Codex's prose
+
+First investigate and establish the technical facts yourself. In the free-form
+`message`, give Gemini:
+- The original user question and relevant conversation context, with sensitive
+  content redacted as needed.
+- Verified facts, sufficient task-relevant evidence and links authorized for
+  disclosure, including exact figures, citations, actual checks and their scope.
+- Remaining uncertainties, assumptions, alternatives and constraints; distinguish
+  observed results from inference and unverified claims.
+- The user's language, requested format, length and audience; explicitly ask
+  Gemini to write the complete final user-facing answer as ready-to-send body
+  text, not an editorial review, critique, outline, or advice to Codex.
+
+Use natural handoffs rather than a rigid template. Include `workspace_dir` only
+when read-only inspection will improve accuracy and disclosure is authorized;
+otherwise supply sufficient sanitized excerpts. Reuse the verified `session_id`
 for the same discussion, role, and workspace if Gemini already participated;
-otherwise start a fresh communicator session with the prior answer and context.
-If resume falls back to a fresh session, provide missing context.
+otherwise start a fresh communicator session with the prior answer and context
+when relevant. Inspect any `resume_fallback_reason` and ensure a fresh session
+has all necessary context.
 
-Example (two turns): Codex answers a technical question directly; the user then
-asks "讲得更直观". Invoke `gemini_communicate` with the prior answer, verified
-facts and the new request, starting fresh (or reusing the verified session if
-Gemini participated in the first turn).
+### Verify, revise if necessary, then deliver unchanged
 
-Check Gemini's suggested explanation against the actual work and evidence before
-using it. Never turn “unit tests passed; integration tests not run” into “all
-tests passed.” Resolve inaccuracies yourself and deliver **one clean answer**
-in the user's language, not competing Codex and Gemini reports.
+Check the completed, successful tool result's `response` against the underlying
+evidence: facts, numbers, citations/links, causal claims, uncertainties and the
+actual verification scope. Never turn “unit tests passed; integration tests not
+run” into “all tests passed.”
+
+If there is a substantive error, send the concrete correction and supporting
+evidence back to Gemini, asking for a complete revised answer. Reuse the
+verified `session_id` in the same role and workspace; if resume is unavailable,
+supply the original question, evidence, draft and corrections in a fresh session.
+Fact-check the revised response again before delivering it. Do not silently fix
+Gemini's draft yourself or use an unverified draft.
+
+Once the response passes the fact-check, deliver its body **verbatim** as the
+final answer: preserve Gemini's wording, structure, formatting and length. Do not
+summarize, paraphrase, expand, reorganize, or append a second Codex explanation.
+Only host-mandated additions may be placed outside the unchanged body. Use the
+`response` text itself, not the surrounding MCP metadata. If a verified answer
+cannot be obtained, follow the explicit fallback below instead of attributing
+Codex's text to Gemini.
 
 ## Write documentation
 
@@ -86,7 +116,9 @@ if unspecified) and ignores per-call timeouts.
 
 Calls wait 35 seconds by default; `wait_seconds` accepts 0–50. A response with
 `status: running` is not a failure. Continue via `gemini_job_status(job_id=...)`
-until `status: completed` and check `ok`. Use the sanitized progress snapshot
+until `status: completed` and check `ok`. Poll the original job_id; never submit
+a new request for the same handoff while that job is running. Use the sanitized
+progress snapshot
 to give useful brief updates in the user's language; do not invent details or
 recursively invoke Gemini to rewrite its own progress. The environment variable
 `GEMINI_COMPANION_SYNC_WAIT_SECONDS` sets the default. Jobs and verified sessions
@@ -104,22 +136,33 @@ Global and workspace Antigravity lifecycle hooks are separate from these
 permissions. Workspace hooks are blocked by default; only trusted user config
 can explicitly opt in via `"allow_workspace_hooks": true`. Global hooks are
 not blocked and must be trusted. Do not enable hooks or remove workspace hook
-files automatically. If the bridge detects hooks, explain the risk; omit
-`workspace_dir` and pass relevant excerpts for a prompt-only collaboration
-in the server's temporary directory, or let the user review and decide
-whether to remove or explicitly allow the hooks.
+files automatically. If the bridge detects hooks, explain the risk and let the
+user choose whether to review/remove or explicitly allow the hooks, or authorize
+a separate prompt-only collaboration with sanitized excerpts in the server's
+temporary directory. Do not automatically retry a blocked workspace call with
+different arguments to circumvent a safety decision.
 
 If Codex's approval policy or automatic reviewer rejects a gemini-bridge call,
-do not retry in a loop. Report once what was blocked and how the user can
-authorize it (a plugin-scoped approval override in `~/.codex/config.toml` or
-scoped disclosure authorization in `AGENTS.md` under automatic review). Continue
-locally where possible; mark an explicitly requested independent Gemini review
-as incomplete if not obtained.
+do not retry it, change arguments, or use an alternate route to bypass the
+denial. Report once what was blocked and how the user can authorize it (a
+plugin-scoped approval override in `~/.codex/config.toml` or scoped disclosure
+authorization in `AGENTS.md` under automatic review). Continue locally only
+where permitted; mark an explicitly requested independent Gemini review as
+incomplete if not obtained.
 
-If agy is missing, advise checking PATH or setting `agy_bin` in the user file.
-If authentication fails, advise launching `agy` interactively to sign in.
-If timed out or otherwise unavailable, explain the concrete failure, use a
-larger appropriate timeout on retry if warranted, and answer directly or
-continue the authorized work yourself when possible. Explicitly mark an
+For a temporary failure (e.g. a confirmed completed job with a transient
+service error or timeout), retry the failed request at most once with the
+appropriate timeout and verified session context, if still recoverable. Do not
+treat a running job as a failure or duplicate an in-flight request. Do not
+automatically retry permanent configuration/authentication errors or safety
+policy denials. If agy is missing, advise checking PATH or setting `agy_bin` in
+the user file. If authentication fails, advise launching `agy` interactively
+to sign in.
+
+If Gemini is still unavailable, or no fact-checked draft can be obtained, state
+the concrete reason and continue with a permitted Codex answer, explicitly
+labelled **“本轮 Gemini 不可用，以下由 Codex 代答”** (or the equivalent in the
+user's language). Never imply that a fallback answer was written by Gemini.
+Safety and disclosure restrictions still apply to fallback answers. Mark an
 explicitly requested independent Gemini review as incomplete if it could not
 be obtained; never represent Codex's own review as Gemini's.

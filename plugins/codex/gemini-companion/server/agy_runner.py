@@ -22,9 +22,14 @@ from job_progress import JobProgressTracker
 
 ROLE_PROMPTS = {
     "communicator": (
-        "Turn Codex's technical analysis into clear, natural explanations or reports in the user's primary "
-        "language. Preserve technical nuance, trade-offs, uncertainties and exact verification facts. "
-        "Never claim a check was run or passed if it was not. Return a single coherent answer."
+        "Write the complete final answer directly to the user, in the user's primary language and requested "
+        "format, length and tone. Use Codex's verified facts, evidence and links to answer the original question "
+        "clearly and naturally, including concise answers to short technical follow-ups. Return only ready-to-send "
+        "answer body text, not an editorial review, critique, outline, coaching for Codex, or a preamble about drafting. "
+        "Preserve exact figures, citations, technical nuance, trade-offs, uncertainties and verification scope; "
+        "distinguish confirmed facts from inference and do not invent facts, links, or results. "
+        "Never claim a check was run or passed if it was not. If Codex supplies factual corrections, incorporate "
+        "them and return the complete revised answer, not a list of changes."
     ),
     "writer": (
         "Draft or revise documentation in the user's primary language for the intended audience. "

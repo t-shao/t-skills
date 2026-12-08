@@ -4,7 +4,7 @@
 
 **v0.1.2** — Codex-led collaboration with local Gemini via the Antigravity CLI.
 Codex handles engineering decisions, implementation and verification; Gemini
-helps communicate complex reasoning, draft documentation and provide independent
+writes final user-facing technical explanations, drafts documentation and provides independent
 second perspectives. The Python MCP bridge is self-contained and uses only the
 standard library. No hooks are installed.
 
@@ -49,8 +49,11 @@ authorization in `AGENTS.md` for the non-secret context they permit Gemini to re
 | Reviewer | Fresh independent perspective on plans, code, diffs or documents | high / 360s |
 
 All three roles have read-only agent tool permissions. Only Codex applies edits
-and runs checks; see the separate lifecycle-hook boundary below. The bundled skill uses smart judgment for substantive work,
-skips trivial replies, and honors explicit collaboration requests.
+and runs checks; see the separate lifecycle-hook boundary below. The bundled skill
+uses the communicator for final replies explaining technical facts, causes,
+impacts or trade-offs, even brief follow-ups. Pure acknowledgements and execution
+receipts without explanation may skip Gemini, as may explicit requests for Codex
+to answer directly.
 
 ## Requirements
 
@@ -105,7 +108,7 @@ independent Gemini review of this proposed change.”
 
 | Tool | Main arguments |
 | --- | --- |
-| `gemini_communicate` | `message`: full natural handoff (goal, analysis, constraints, actual checks) |
+| `gemini_communicate` | `message`: original question, authorized verified facts/evidence/links, uncertainties, format; ask for the ready-to-send final answer |
 | `gemini_write_doc` | `prompt`: brief, audience, target files, decisions |
 | `gemini_review` | `prompt`: artifact, constraints, review focus (avoid biasing the first pass) |
 | `gemini_job_status` | `job_id`, optional `wait_seconds` |
@@ -118,7 +121,12 @@ directory; omit for a prompt-only turn in an empty per-server temporary director
 workspace for repository inspection. When omitted, provide relevant excerpts in the prompt.
 No rigid input template is required.
 
-For ongoing communication or iterative writing, reuse the returned session ID.
+For communication, Codex fact-checks the returned `response` (including
+figures, citations and verification scope). Send substantive corrections back
+to the same verified communicator session and recheck the full revised draft.
+After verification, deliver Gemini's answer body verbatim, with only
+host-mandated additions outside it. For ongoing communication or iterative
+writing, reuse the returned session ID.
 Reviews start fresh unless an intentional follow-up. Only sessions successfully
 registered in the current server process for the same role, resolved workspace,
 and agy executable may resume. Unknown, busy, or mismatched IDs fall back to
@@ -252,17 +260,21 @@ on POSIX. Windows cleanup targets the direct child.
 - **Sign-in failure:** launch `agy` interactively to authenticate; retry.
 - **Timeout:** inspect effective settings; allow more time for complex work.
   A running job is not a timeout.
-- **Workspace hooks detected:** inspect/remove them or omit `workspace_dir` and
-  provide relevant excerpts; only opt in through trusted user config after review.
+- **Workspace hooks detected:** let the user review/remove or explicitly allow
+  hooks through trusted user config, or authorize separate prompt-only collaboration
+  with sanitized excerpts. Do not automatically bypass a blocked call.
 - **Invalid workspace override:** correct the reported field; project settings
   cannot change executable or permission policy.
-- **Approval denied:** Codex reports the blocked call once, without retrying in a
-  loop. See [Approval & Data Disclosure Risk](#approval--data-disclosure-risk)
+- **Approval denied:** Codex reports the blocked call once, without retrying
+  or bypassing the denial. See [Approval & Data Disclosure Risk](#approval--data-disclosure-risk)
   for user-controlled approval overrides or scoped disclosure authorization.
   Codex continues locally where possible; a requested independent Gemini review
   remains incomplete if not obtained.
-- **Gemini unavailable:** Codex explains the cause and can proceed directly;
-  an explicitly requested independent review remains incomplete until obtained.
+- **Gemini unavailable:** poll an original running job rather than submitting again;
+  retry a completed transient failure at most once. If still unavailable, Codex
+  states the cause and labels any permitted fallback “Gemini is unavailable
+  this turn; Codex is answering instead.” An explicitly requested independent
+  review remains incomplete until obtained.
 
 ## Tests
 
