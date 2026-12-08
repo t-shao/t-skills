@@ -880,6 +880,26 @@ config_loader.update_role_config(role, model=role + "-model", config_path=path)
         }})
 
 
+class FailureClassificationTests(unittest.TestCase):
+    def test_network_symptoms_win_over_timeout(self) -> None:
+        stderr = "ERROR failed to refresh available models: request timed out"
+        self.assertEqual(codex_runner.classify_failure(None, stderr, timed_out=True), "network")
+
+    def test_plain_timeout_and_other(self) -> None:
+        self.assertEqual(codex_runner.classify_failure(None, "", timed_out=True), "timeout")
+        self.assertEqual(codex_runner.classify_failure("boom", "oops"), "other")
+
+    def test_auth(self) -> None:
+        self.assertEqual(codex_runner.classify_failure(None, "Not logged in, run codex login"), "auth")
+
+    def test_role_prompt_has_isolation_note(self) -> None:
+        prompt = codex_runner._build_role_prompt("critic", "hi", {}, is_resume=False)
+        self.assertIn("do not read or invoke", prompt)
+
+    def test_verifier_prompt_checks_repo_conventions(self) -> None:
+        self.assertIn("repository's own conventions", codex_runner.DEFAULT_ROLE_PROMPTS["verifier"])
+
+
 class CommandBuilderTests(unittest.TestCase):
     def test_default_council_prompts_keep_complementary_burdens_of_proof(self) -> None:
         topic = "Review this design"
@@ -1334,7 +1354,7 @@ class MockCodexAndMcpTests(unittest.TestCase):
 
         self.assertEqual(by_id[1]["result"]["protocolVersion"], "2025-03-26")
         self.assertEqual(by_id[1]["result"]["serverInfo"]["name"], "codex-companion")
-        self.assertEqual(by_id[1]["result"]["serverInfo"]["version"], "0.3.0")
+        self.assertEqual(by_id[1]["result"]["serverInfo"]["version"], "0.3.1")
         self.assertEqual(by_id[2]["result"], {})
 
         tool_names = [t["name"] for t in by_id[3]["result"]["tools"]]

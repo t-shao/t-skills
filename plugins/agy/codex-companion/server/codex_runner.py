@@ -31,6 +31,35 @@ _ACTIVE_MESSAGE_FILES: set[Path] = set()
 _ACTIVE_LOCK = threading.Lock()
 _SHUTTING_DOWN = False
 
+# Appended to every role prompt so Codex roles stay independent of the host agent's tooling.
+_ROLE_ISOLATION_NOTE = (
+    " Work independently from the workspace and the provided context only; do not read or invoke "
+    "other agents' skills, companion tools, or the host agent's instruction files."
+)
+
+_NETWORK_MARKERS = (
+    "request timed out", "reconnecting", "failed to refresh available models",
+    "model catalog", "connection reset", "connection refused", "dns", "network is unreachable",
+)
+_AUTH_MARKERS = ("unauthorized", "not logged in", "codex login", "401", "403", "invalid api key")
+
+
+def classify_failure(error: Optional[str], stderr: Optional[str], *, timed_out: bool = False) -> str:
+    """Coarse failure bucket so callers can choose a recovery path from evidence.
+
+    Returns one of: auth, network, timeout, other. Network wins over timeout when stderr
+    shows upstream connectivity symptoms, since a longer timeout would not help there.
+    """
+    haystack = f"{error or ''}\n{stderr or ''}".lower()
+    if any(marker in haystack for marker in _AUTH_MARKERS):
+        return "auth"
+    if any(marker in haystack for marker in _NETWORK_MARKERS):
+        return "network"
+    if timed_out:
+        return "timeout"
+    return "other"
+
+
 DEFAULT_ROLE_PROMPTS: Dict[str, str] = {
     "critic": (
         "You are the Critic in a technical design council. Independently challenge the proposed approach, "
@@ -57,10 +86,12 @@ DEFAULT_ROLE_PROMPTS: Dict[str, str] = {
     ),
     "verifier": (
         "You are the independent Verifier; do not assume earlier changes are correct. Inspect changed files "
-        "or the Git diff for requirement coverage, edge cases, regressions, and quality. Independently run "
-        "tests or checks when permissions allow. Never modify application source code. Report real findings "
-        "by severity and give an overall conclusion; if none are found, briefly describe the review scope. "
-        "Follow the user's primary language and input context."
+        "or the Git diff for requirement coverage, edge cases, regressions, and quality. Also check the changes "
+        "against the repository's own conventions (e.g. AGENTS.md, README, lint/format config, coding standards) "
+        "and run its documented check commands when permissions allow; report violations as findings. "
+        "Independently run tests or checks when permissions allow. Never modify application source code. "
+        "Report real findings by severity and give an overall conclusion; if none are found, briefly describe "
+        "the review scope. Follow the user's primary language and input context."
     ),
 }
 
@@ -133,7 +164,7 @@ def _build_role_prompt(role: str, user_prompt: str, role_cfg: Dict[str, Any], is
     system_prompt = role_cfg.get("system_prompt") or DEFAULT_ROLE_PROMPTS.get(role, "")
     if not system_prompt:
         return user_prompt.strip()
-    return f"{system_prompt}\n\n---\n\n{user_prompt.strip()}"
+    return f"{system_prompt}{_ROLE_ISOLATION_NOTE}\n\n---\n\n{user_prompt.strip()}"
 
 
 def build_exec_command(
@@ -683,7 +714,11 @@ def _stream_process(
         try:
             pump(proc, prompt, deadline, capture, timeout)
         except subprocess.TimeoutExpired:
-            raise subprocess.TimeoutExpired(cmd, timeout, stderr=capture.text(capture.stderr)[-4000:])
+            raise subprocess.TimeoutExpired(
+                cmd, timeout,
+                output=capture.parsed.last_message,
+                stderr=capture.text(capture.stderr)[-4000:],
+            )
         capture.finish()
         proc.wait()
         result = subprocess.CompletedProcess(
@@ -857,6 +892,9 @@ def run_role(
                 result["stderr"] = stderr_tail
             if json_errors:
                 result["errors"] = json_errors
+            result["failure_kind"] = classify_failure(
+                "\n".join(json_errors) if json_errors else None, stderr_tail,
+            )
             if not final_response and proc.returncode == 0:
                 result["ok"] = False
                 result["error"] = (
@@ -879,17 +917,23 @@ def run_role(
         progress_tracker.finish(role, "timed_out")
         duration = round(time.monotonic() - started, 2)
         stderr_tail = (exc.stderr or "")[-1500:] if isinstance(exc.stderr, str) else ""
-        return {
+        partial = exc.output if isinstance(exc.output, str) else ""
+        timeout_result = {
             "ok": False,
             "role": role,
             **runtime,
             **resume_metadata,
             "session_id": session_id,
             "error": f"Codex timed out after {timeout_seconds}s.",
+            "failure_kind": classify_failure(None, stderr_tail, timed_out=True),
             "duration_seconds": duration,
             "stderr": stderr_tail,
             "workspace_dir": str(cwd),
         }
+        if partial.strip():
+            # Last agent message seen before the deadline; may be incomplete.
+            timeout_result["partial_response"] = partial.strip()
+        return timeout_result
     finally:
         with _ACTIVE_LOCK:
             _remove_message_file_locked(msg_file)

@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**v0.3.0** — Gemini-led collaboration with local Codex in Antigravity, combining Gemini's communication, synthesis, and documentation with Codex's dual-perspective design discussions, focused implementation, and independent verification. The MCP server uses only the Python standard library.
+**v0.3.1** — Gemini-led collaboration with local Codex in Antigravity, combining Gemini's communication, synthesis, and documentation with Codex's dual-perspective design discussions, focused implementation, and independent verification. The MCP server uses only the Python standard library.
 
 ## Responsibilities
 

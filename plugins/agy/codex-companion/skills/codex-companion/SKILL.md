@@ -47,7 +47,7 @@ For a quick single perspective, call `codex_ask_role` with `critic` or `pragmati
 
 Use after plan approval or for clearly defined coding, multi-file changes, tests, or engineering debugging.
 
-1. Call `codex_execute` with a natural engineering handoff: final goal and agreed decisions, constraints (what not to change, compatibility and edge cases), main files or directories, required `workspace_dir`, and expected checks.
+1. Call `codex_execute` with a natural engineering handoff: final goal and agreed decisions, constraints (what not to change, compatibility and edge cases), main files or directories, required `workspace_dir`, and expected checks, including the repository's own coding standards and check commands (from AGENTS.md, README, etc.).
 2. If self-checks fail, reuse the returned `session_id` in another execution call to diagnose and fix them in context. If Executor reports a major design contradiction, missing prerequisite, or decision requiring a change in direction, bring it back to the user instead of guessing.
 
 ## Phase 3: Tiered independent verification
@@ -78,5 +78,7 @@ Call `codex_get_config` to view effective role settings, the user and shipped co
 
 If a tool reports authentication failure, unavailable network, missing executable, or timeout:
 
-1. Explain the specific cause and appropriate recovery (e.g. run `codex login`, check the network/PATH, inspect `codex_get_config` for the user config path, or adjust the timeout).
+1. Explain the specific cause and appropriate recovery (e.g. run `codex login`, check the network/PATH, inspect `codex_get_config` for the user config path, or adjust the timeout). Base the diagnosis on the result's `failure_kind` (`network` / `timeout` / `auth` / `other`) and `stderr`, not on guesses such as "the prompt is too large".
+   - `network`: retry once automatically; if it fails again, report it instead of retrying repeatedly. A longer timeout does not help.
+   - `timeout`: relay `partial_response` (if present) to the user as incomplete output, then retry with a longer timeout or narrower scope.
 2. Ask whether to wait for recovery and continue with Codex or let Gemini temporarily take over.

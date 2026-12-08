@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**v0.3.0** — Antigravity 侧 Gemini 主导、本机 Codex 协作的插件，将 Gemini 的沟通、综合与文档输出和 Codex 的双视角方案研讨、严谨实现及独立验证结合起来。MCP Server 仅使用 Python 标准库。
+**v0.3.1** — Antigravity 侧 Gemini 主导、本机 Codex 协作的插件，将 Gemini 的沟通、综合与文档输出和 Codex 的双视角方案研讨、严谨实现及独立验证结合起来。MCP Server 仅使用 Python 标准库。
 
 ## 核心分工
 

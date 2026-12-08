@@ -34,7 +34,7 @@ from config_loader import (
 )
 
 SERVER_NAME = "codex-companion"
-SERVER_VERSION = "0.3.0"
+SERVER_VERSION = "0.3.1"
 DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 
 DEFAULT_SYNC_WAIT_SECONDS = 45

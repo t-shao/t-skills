@@ -20,7 +20,7 @@
 
 | 资产 | 版本 | 平台 | 简介 |
 | --- | --- | --- | --- |
-| [codex-companion](plugins/agy/codex-companion/README.zh-CN.md) | 0.3.0 | Antigravity | Gemini 主导、本机 Codex 协作，涵盖双视角方案研讨、实现及独立审查。 |
+| [codex-companion](plugins/agy/codex-companion/README.zh-CN.md) | 0.3.1 | Antigravity | Gemini 主导、本机 Codex 协作，涵盖双视角方案研讨、实现及独立审查。 |
 | [gemini-companion](plugins/codex/gemini-companion/README.zh-CN.md) | 0.1.3 | Codex | Codex 主导、本机 Gemini 只读协作，涵盖技术沟通、文档起草及独立审查。 |
 
 ## 安装
