@@ -924,6 +924,7 @@ class McpTests(Fixture):
         tools = McpClient(self).request("tools/list")["result"]["tools"]
         description = next(tool["description"] for tool in tools if tool["name"] == "gemini_communicate")
         skill = (PLUGIN / "skills/gemini-companion/SKILL.md").read_text()
+        self.assertNotRegex(skill, r"[\u3400-\u4dbf\u4e00-\u9fff]")
         frontmatter, body = skill.split("---", 2)[1:]
         for text in (frontmatter, body, description):
             normalized = " ".join(text.split())
@@ -933,8 +934,9 @@ class McpTests(Fixture):
                            "Codex to answer directly"):
                 self.assertIn(phrase, normalized)
             self.assertNotIn("one-line answers", normalized)
-        for example in ("工单里的原因分析合理吗？", "评论已发布并回读", "讲得更直观", "用人话解释"):
-            self.assertIn(example, body)
+        for example in ("Is the ticket's root-cause analysis sound?", "The comment was posted and read back",
+                        "Explain it more intuitively", "Use plain language"):
+            self.assertIn(example, " ".join(body.split()))
 
     def test_communication_handoff_and_delivery_guidance(self):
         tools = McpClient(self).request("tools/list")["result"]["tools"]
@@ -945,8 +947,11 @@ class McpTests(Fixture):
             for phrase in ("original user question", "evidence and links", "uncertainties",
                            "format", "ready-to-send", "session_id", "verbatim",
                            "host-mandated additions", "original job_id",
-                           "at most once", "本轮 Gemini 不可用，以下由 Codex 代答"):
+                           "at most once"):
                 self.assertIn(phrase, normalized)
+        self.assertIn("Gemini is unavailable this turn; Codex is answering instead.", skill)
+        self.assertIn("fallback label in the `gemini_communicate` tool description", skill)
+        self.assertIn("本轮 Gemini 不可用，以下由 Codex 代答", description)
         self.assertIn("Do not silently fix Gemini's draft yourself", " ".join(skill.split()))
         role_prompt = runner.ROLE_PROMPTS["communicator"]
         for phrase in ("complete final answer directly to the user", "requested format, length and tone",

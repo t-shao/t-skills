@@ -29,10 +29,11 @@ two-sentence follow-up and without an explicit plugin mention. Pure
 acknowledgements and execution receipts with no explanation may be sent directly.
 An explicit request for Codex to answer directly takes precedence.
 
-For example, "工单里的原因分析合理吗？" requires technical judgment and an
-explanation, so invoke Gemini; "评论已发布并回读" is a pure execution receipt
-and can be delivered directly. Requests to explain more intuitively or in plain
-language ("讲得更直观", "用人话解释") also require the communicator.
+For example, "Is the ticket's root-cause analysis sound?" requires technical
+judgment and an explanation, so invoke Gemini. "The comment was posted and read
+back" is a pure execution receipt and can be delivered directly. Requests such as
+"Explain it more intuitively" or "Use plain language" also require the
+communicator.
 
 ### Handoff: ask Gemini to write the answer, not review Codex's prose
 
@@ -161,8 +162,10 @@ to sign in.
 
 If Gemini is still unavailable, or no fact-checked draft can be obtained, state
 the concrete reason and continue with a permitted Codex answer, explicitly
-labelled **“本轮 Gemini 不可用，以下由 Codex 代答”** (or the equivalent in the
-user's language). Never imply that a fallback answer was written by Gemini.
+labelled **“Gemini is unavailable this turn; Codex is answering instead.”** or
+the equivalent in the user's language. For Chinese replies, use the exact
+fallback label in the `gemini_communicate` tool description. Never imply that a
+fallback answer was written by Gemini.
 Safety and disclosure restrictions still apply to fallback answers. Mark an
 explicitly requested independent Gemini review as incomplete if it could not
 be obtained; never represent Codex's own review as Gemini's.
