@@ -21,7 +21,7 @@ from config_loader import (FIXED_EFFORTS, TIMEOUT_VALUES, VALID_EFFORTS, VALID_R
 from job_progress import JobProgressTracker
 
 SERVER_NAME = "gemini-companion"
-SERVER_VERSION = "0.1.2"
+SERVER_VERSION = "0.1.3"
 DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 SUPPORTED_PROTOCOLS = ("2024-11-05", "2025-06-18", "2025-11-25")
 DEFAULT_SYNC_WAIT_SECONDS = 35
@@ -36,11 +36,16 @@ _REQUEST_SLOTS = threading.BoundedSemaphore(24)
 
 ROLE_TOOLS = {
     "gemini_communicate": ("communicator", "message",
-        "Use first when a reply needs to clearly explain complex engineering facts, system status/architecture, "
-        "or technical trade-offs in the user's language, passing the full natural context and verified evidence. "
-        "Invoke directly for requests to explain technical material more intuitively or in plain language, "
-        "even without an explicit plugin mention; reuse a verified session_id or start fresh with the prior answer "
-        "and context if Codex answered directly. Skip trivial status checks, one-line answers and acknowledgements."),
+        "Use before any final reply that explains technical facts, causes, impacts, or trade-offs, even a "
+        "two-sentence follow-up, without an explicit plugin mention. Pure acknowledgements and execution "
+        "receipts with no explanation may skip; honor explicit requests for Codex to answer directly. "
+        "Codex verifies facts first, then provides the original user question, authorized evidence and links, "
+        "uncertainties, and format requirements; ask Gemini to write the complete ready-to-send final answer, "
+        "not review or critique it. Fact-check the response; send substantive corrections back using the verified "
+        "same-role, same-workspace session_id (or fresh with full context if unavailable) and recheck the revision. "
+        "Deliver the verified response verbatim, with only host-mandated additions outside the body. "
+        "Poll the original job_id when running; retry a temporary failure at most once, never bypass a denial. "
+        "If unavailable, explicitly label any permitted Codex fallback: 本轮 Gemini 不可用，以下由 Codex 代答."),
     "gemini_write_doc": ("writer", "prompt",
         "Draft or revise documentation with read-only repository inspection. Return Markdown or replacement text for Codex to apply."),
     "gemini_review": ("reviewer", "prompt",

@@ -129,7 +129,7 @@ if mode in ("spawn", "inherited_pipe", "detached_pipe", "detached_timeout"):
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"],
                              start_new_session=mode.startswith("detached"))
     Path(os.environ["MOCK_CHILD"]).write_text(str(child.pid))
-if mode in ("hold", "spawn", "detached_timeout"):
+if mode in ("hold", "spawn", "detached_timeout", "transient_failure"):
     gate = Path(os.environ["MOCK_GATE"])
     until = time.monotonic() + 30
     while not gate.exists() and time.monotonic() < until:
@@ -139,6 +139,18 @@ if mode == "oversized":
 if mode == "oversized_final":
     emit("result", result={"status": "SUCCESS", "response": "x" * (5 * 1024 * 1024)})
     sys.exit(0)
+if mode == "communication_revision":
+    # Deliberately scripted drafts: verify the bridge transports them intact,
+    # not that a real model or Codex performs the factual correction.
+    revised = "--conversation" in args and "集成测试未运行" in prompt
+    response = ("单元测试通过。\n\n集成测试未运行，不能据此宣称全部验证通过。" if revised
+                else "单元测试和集成测试均已通过。")
+    emit("result", result={"conversation_id": sid, "status": "SUCCESS", "response": response})
+    sys.exit(0)
+if mode == "transient_failure":
+    emit("result", result={"conversation_id": sid, "status": "FAILURE",
+                           "error": "Service temporarily unavailable"})
+    sys.exit(1)
 response = json.dumps({"args": args, "cwd": os.getcwd(), "prompt_suffix": prompt[-100:],
     "prompt_length": len(prompt), "digest": hashlib.sha256(prompt.encode()).hexdigest()})
 emit("result", result={"conversation_id": sid, "status": "FAILURE" if mode == "failure" else "SUCCESS",
@@ -651,7 +663,13 @@ class RunnerTests(Fixture):
         outside.write_text("{}")
         self.assertEqual(set(runner.find_workspace_hooks(nested)), set(expected))
         (root / ".git").unlink()
-        self.assertEqual(runner.find_workspace_hooks(nested), [expected[0]])
+        # Isolate the non-git fixture from an outer worktree or a sandbox's
+        # synthetic .git (e.g. /tmp/.git). Real fixture paths remain checked.
+        entry_exists = runner._entry_exists
+        with patch.object(runner, "_entry_exists", side_effect=lambda path: (
+                False if path.name == ".git" and self.root not in (path.parent, *path.parent.parents)
+                else entry_exists(path))):
+            self.assertEqual(runner.find_workspace_hooks(nested), [expected[0]])
 
     def test_hooks_block_launch_and_resume_unless_opted_in(self):
         initial = self.role()
@@ -831,7 +849,7 @@ class McpTests(Fixture):
     def test_all_six_tools(self):
         client = McpClient(self)
         initialized = client.request("initialize", {"protocolVersion": "2025-06-18"})
-        self.assertEqual(initialized["result"]["serverInfo"], {"name": "gemini-companion", "version": "0.1.2"})
+        self.assertEqual(initialized["result"]["serverInfo"], {"name": "gemini-companion", "version": "0.1.3"})
         self.assertEqual(initialized["result"]["protocolVersion"], "2025-06-18")
         client.proc.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
         client.proc.stdin.flush()
@@ -906,17 +924,41 @@ class McpTests(Fixture):
         tools = McpClient(self).request("tools/list")["result"]["tools"]
         description = next(tool["description"] for tool in tools if tool["name"] == "gemini_communicate")
         skill = (PLUGIN / "skills/gemini-companion/SKILL.md").read_text()
+        self.assertNotRegex(skill, r"[\u3400-\u4dbf\u4e00-\u9fff]")
         frontmatter, body = skill.split("---", 2)[1:]
         for text in (frontmatter, body, description):
             normalized = " ".join(text.split())
-            for phrase in ("complex engineering facts", "system status/architecture", "technical trade-offs",
-                           "more intuitively or in plain language", "explicit plugin mention",
-                           "trivial status checks", "acknowledgements"):
+            for phrase in ("technical facts, causes, impacts, or trade-offs",
+                           "two-sentence follow-up", "explicit plugin mention",
+                           "acknowledgements", "execution receipts with no explanation",
+                           "Codex to answer directly"):
                 self.assertIn(phrase, normalized)
-        for phrase in ("session_id", "prior answer", "fresh", "Codex answered directly"):
-            self.assertIn(phrase, description)
-        for phrase in ("session_id", "prior answer", "fresh communicator session", "讲得更直观", "用人话解释", "two turns"):
-            self.assertIn(phrase, body)
+            self.assertNotIn("one-line answers", normalized)
+        for example in ("Is the ticket's root-cause analysis sound?", "The comment was posted and read back",
+                        "Explain it more intuitively", "Use plain language"):
+            self.assertIn(example, " ".join(body.split()))
+
+    def test_communication_handoff_and_delivery_guidance(self):
+        tools = McpClient(self).request("tools/list")["result"]["tools"]
+        description = next(tool["description"] for tool in tools if tool["name"] == "gemini_communicate")
+        skill = (PLUGIN / "skills/gemini-companion/SKILL.md").read_text()
+        for text in (skill, description):
+            normalized = " ".join(text.split())
+            for phrase in ("original user question", "evidence and links", "uncertainties",
+                           "format", "ready-to-send", "session_id", "verbatim",
+                           "host-mandated additions", "original job_id",
+                           "at most once"):
+                self.assertIn(phrase, normalized)
+        self.assertIn("Gemini is unavailable this turn; Codex is answering instead.", skill)
+        self.assertIn("fallback label in the `gemini_communicate` tool description", skill)
+        self.assertIn("本轮 Gemini 不可用，以下由 Codex 代答", description)
+        self.assertIn("Do not silently fix Gemini's draft yourself", " ".join(skill.split()))
+        role_prompt = runner.ROLE_PROMPTS["communicator"]
+        for phrase in ("complete final answer directly to the user", "requested format, length and tone",
+                       "ready-to-send answer body text", "not an editorial review",
+                       "exact figures, citations", "verification scope",
+                       "complete revised answer"):
+            self.assertIn(phrase, role_prompt)
 
     def test_protocol_negotiation_excludes_batch_revision(self):
         client = McpClient(self)
@@ -1018,6 +1060,43 @@ class McpTests(Fixture):
         finished = client.call("gemini_job_status", job_id=job_id, wait_seconds=5)
         self.assertTrue(finished["ok"], finished)
         self.assertEqual(finished["status"], "completed")
+        self.assertEqual(finished["job_id"], job_id)
+        self.assertEqual(len(self.read_attempts()), 1, "Polling must not start a second agy invocation.")
+
+    def test_communicator_revision_transport_preserves_body_and_session(self):
+        client = McpClient(self, "communication_revision")
+        first = client.call("gemini_communicate", message="回放：已核实单元测试通过，集成测试未运行。")
+        self.assertTrue(first["ok"], first)
+        self.assertEqual(first["response"], "单元测试和集成测试均已通过。")
+        sid = first["session_id"]
+        revised = client.call("gemini_communicate", session_id=sid,
+                              message="初稿有实质错误：集成测试未运行。请给修正后的完整终稿。")
+        self.assertTrue(revised["ok"], revised)
+        self.assertTrue(revised["resumed"])
+        self.assertEqual(revised["session_id"], sid)
+        self.assertEqual(revised["response"], "单元测试通过。\n\n集成测试未运行，不能据此宣称全部验证通过。")
+        attempts = self.read_attempts()
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(attempts[1][attempts[1].index("--conversation") + 1], sid)
+
+    def test_transient_failure_transport_poll_and_resubmit(self):
+        client = McpClient(self, "transient_failure")
+        first = client.call("gemini_communicate", message="回放：回答问题。", wait_seconds=0)
+        self.assertEqual(first["status"], "running")
+        self.assertEqual(client.call("gemini_job_status", job_id=first["job_id"], wait_seconds=0)["status"],
+                         "running")
+        self.gate.touch()
+        failed = client.call("gemini_job_status", job_id=first["job_id"], wait_seconds=5)
+        self.assertFalse(failed["ok"], failed)
+        self.assertEqual(failed["status"], "completed")
+        self.assertEqual(failed["job_id"], first["job_id"])
+        self.assertIn("Service temporarily unavailable", failed["error"])
+        self.assertEqual(len(self.read_attempts()), 1)
+        retry = client.call("gemini_communicate", message="回放：回答问题。", wait_seconds=5)
+        self.assertFalse(retry["ok"], retry)
+        self.assertEqual(retry["status"], "completed")
+        self.assertNotEqual(retry["job_id"], first["job_id"])
+        self.assertEqual(len(self.read_attempts()), 2)
 
     def test_cap_and_invalid_args(self):
         client = McpClient(self, "hold")
@@ -1098,7 +1177,7 @@ class ManifestTests(unittest.TestCase):
     def test_approval_denial_guidance(self):
         skill = (PLUGIN / "skills/gemini-companion/SKILL.md").read_text()
         recovery = " ".join(skill.split("## Configure and recover", 1)[1].split())
-        for phrase in ("approval policy or automatic reviewer rejects", "do not retry in a loop",
+        for phrase in ("approval policy or automatic reviewer rejects", "do not retry it, change arguments, or use an alternate route to bypass",
                        "Report once", "config.toml", "AGENTS.md", "Continue locally",
                        "independent Gemini review as incomplete"):
             self.assertIn(phrase, recovery)
@@ -1115,12 +1194,12 @@ class ManifestTests(unittest.TestCase):
         manifest = json.loads((PLUGIN / ".codex-plugin/plugin.json").read_text())
         self.assertEqual(manifest["name"], entry["name"])
         self.assertEqual(manifest["version"], mcp.SERVER_VERSION)
-        self.assertEqual(mcp.SERVER_VERSION, "0.1.2")
+        self.assertEqual(mcp.SERVER_VERSION, "0.1.3")
         for filename in ("README.md", "README.zh-CN.md"):
-            self.assertIn("**v0.1.2**", (PLUGIN / filename).read_text())
+            self.assertIn("**v0.1.3**", (PLUGIN / filename).read_text())
             entry_line = next(line for line in (ROOT / filename).read_text().splitlines()
                               if line.startswith("| [gemini-companion]"))
-            self.assertIn("| 0.1.2 |", entry_line)
+            self.assertIn("| 0.1.3 |", entry_line)
         self.assertEqual(manifest["interface"]["capabilities"], ["Interactive", "Read"])
         self.assertEqual(len(manifest["interface"]["defaultPrompt"]), 3)
         self.assertTrue((PLUGIN / manifest["interface"]["logo"]).is_file())
