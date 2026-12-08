@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**v0.1.2** — 由 Codex 主导、通过本机 Antigravity CLI 调用 Gemini 的协作插件。
+**v0.1.3** — 由 Codex 主导、通过本机 Antigravity CLI 调用 Gemini 的协作插件。
 Codex 负责技术判断、代码实现及实际验证，Gemini 撰写面向用户的技术答复终稿、起草文档并提供独立审查。
 MCP 桥接服务仅使用 Python 标准库，完全独立，不安装 Hooks。
 

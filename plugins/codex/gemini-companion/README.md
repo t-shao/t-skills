@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**v0.1.2** — Codex-led collaboration with local Gemini via the Antigravity CLI.
+**v0.1.3** — Codex-led collaboration with local Gemini via the Antigravity CLI.
 Codex handles engineering decisions, implementation and verification; Gemini
 writes final user-facing technical explanations, drafts documentation and provides independent
 second perspectives. The Python MCP bridge is self-contained and uses only the
